@@ -1,0 +1,32 @@
+name: Unusual PostgreSQL history audit
+
+on:
+  push:
+    branches: [codex/unusual-postgres-backfill]
+    paths:
+      - .github/workflows/unusual-postgres-backfill.yml
+      - database/backfill_unusual_postgres.py
+
+permissions:
+  contents: read
+
+concurrency:
+  group: repository-content-writes
+  cancel-in-progress: false
+
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install 'psycopg[binary]==3.3.5'
+      - name: Compare archived CSVs and PostgreSQL in a read-only transaction
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+        run: python -m database.backfill_unusual_postgres
