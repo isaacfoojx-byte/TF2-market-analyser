@@ -33,11 +33,4 @@ jobs:
       - name: Verify the newest archived snapshot for each feed
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
-        run: |
-          for attempt in 1 2 3; do
-            if python -m database.check_snapshot_publication; then
-              exit 0
-            fi
-            if [ "$attempt" -lt 3 ]; then sleep 30; fi
-          done
-          exit 1
+        run: python -m database.check_snapshot_publication --retry
