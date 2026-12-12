@@ -5,10 +5,15 @@ from __future__ import annotations
 import argparse
 import csv
 import hashlib
+import json
 import os
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from database.import_data import discover_snapshots, file_sha256, normalized_timestamp
+
+FRESHNESS_CONFIG = Path(__file__).resolve().parents[1] / "web/src/lib/snapshot-freshness.json"
+MAX_AGE_HOURS = json.loads(FRESHNESS_CONFIG.read_text(encoding="utf-8"))["maxAgeHours"]
 
 
 def archive_index(root: Path) -> dict[str, dict[str, Path]]:
@@ -35,7 +40,8 @@ def hash_match(path: Path, digest: str) -> str:
     return "line endings" if hashlib.sha256(alternate).hexdigest() == digest else "conflict"
 
 
-def verify_latest(cursor, index: dict[str, dict[str, Path]]) -> bool:
+def verify_latest(cursor, index: dict[str, dict[str, Path]], *, now: datetime | None = None) -> bool:
+    now = now if now is not None else datetime.now(timezone.utc)
     healthy = True
     for dataset, archive in index.items():
         if not archive:
@@ -49,8 +55,16 @@ def verify_latest(cursor, index: dict[str, dict[str, Path]]) -> bool:
             (dataset, timestamp),
         ).fetchone()
         status = hash_match(path, found[0]) if found else "missing"
-        print(f"{dataset}: {timestamp} {path.name} — {status}")
-        healthy &= status in {"exact", "line endings"}
+        collected = datetime.fromisoformat(timestamp)
+        # Older collection timestamps omit the offset. Interpret their clock time as UTC.
+        if collected.tzinfo is None:
+            collected = collected.replace(tzinfo=timezone.utc)
+        age = now - collected
+        stale = age > timedelta(hours=MAX_AGE_HOURS)
+        freshness = "STALE" if stale else "fresh"
+        print(f"{dataset}: {timestamp} {path.name} — {status}, {freshness} "
+              f"({age.total_seconds() / 3600:.1f}h old; limit {MAX_AGE_HOURS}h)")
+        healthy &= status in {"exact", "line endings"} and not stale
     return healthy
 
 
@@ -87,7 +101,7 @@ def main() -> None:
         if args.audit_community:
             audit_community(cursor, index["community"])
         elif not verify_latest(cursor, index):
-            raise SystemExit("The newest archived snapshot has not been verified in PostgreSQL for every dataset.")
+            raise SystemExit("Each feed must have a fresh archived snapshot that matches PostgreSQL.")
 
 
 if __name__ == "__main__":
