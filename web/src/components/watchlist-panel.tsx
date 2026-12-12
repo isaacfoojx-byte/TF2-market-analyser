@@ -3,12 +3,12 @@
 import Link from "next/link";
 import { useEffect, useState, type FormEvent } from "react";
 
+import { ItemSlot } from "@/components/item-slot";
+import { keys as showPrice } from "@/lib/format";
 import { formatSnapshotDate } from "@/lib/snapshot-date";
 import type { WatchlistQuote } from "@/lib/types";
 import { isPriceTarget } from "@/lib/watchlist-rules";
 import { removeSavedMarket, savePriceTarget, useWatchlist, type SavedMarket } from "@/lib/watchlist-store";
-
-const showPrice = (price: number) => `${price.toLocaleString(undefined, { maximumFractionDigits: 2 })} keys`;
 
 function WatchlistMarket({ saved, quote }: { saved: SavedMarket; quote: WatchlistQuote | undefined }) {
   const [error, setError] = useState<string | null>(null);
@@ -31,6 +31,7 @@ function WatchlistMarket({ saved, quote }: { saved: SavedMarket; quote: Watchlis
   return (
     <article className="watchlist-market" aria-label={title}>
       <div className="watchlist-heading">
+        <ItemSlot src={quote?.imageUrl ?? null} quality={quote?.quality ?? null} />
         <h2>{quote ? <Link href={`/markets/${encodeURIComponent(saved.stableId)}`}>{title}</Link> : title}</h2>
         <button type="button" className="text-button" onClick={() => setError(removeSavedMarket(saved.stableId))}>Remove</button>
       </div>

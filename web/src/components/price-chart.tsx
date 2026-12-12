@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
 
+import { keys } from "@/lib/format";
 import { axisTicks, priceSteps } from "@/lib/price-series";
 import { formatSnapshotDate, snapshotTime } from "@/lib/snapshot-date";
 import type { HistoryPoint } from "@/lib/types";
@@ -10,7 +11,6 @@ const HEIGHT = 300;
 const TOP = 12;
 const BOTTOM = 12;
 const RIGHT = 12;
-const keys = (value: number) => `${value.toLocaleString("en-GB", { maximumFractionDigits: 2 })} keys`;
 
 /** `asOf` is the latest snapshot that confirmed the price; the last step runs to it. */
 export function PriceChart({ points, asOf }: { points: HistoryPoint[]; asOf?: string }) {

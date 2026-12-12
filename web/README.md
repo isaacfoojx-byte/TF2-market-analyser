@@ -64,3 +64,9 @@ commits.
 The GitHub `web` CI job builds the app and runs `pnpm test:smoke` against a
 disposable PostgreSQL instance loaded with `tests/markets.sql`. It covers search,
 current snapshot dates, elapsed-time chart positions, and saving price targets.
+
+## Item pictures
+
+The app ships a compact copy of the picture catalogue in
+`src/lib/item-images.json`, because Vercel does not upload `generated/`. After
+`generated/item_images.json` changes, run `pnpm images` and commit the result.
