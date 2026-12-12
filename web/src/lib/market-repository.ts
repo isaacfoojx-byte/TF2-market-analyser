@@ -2,9 +2,10 @@ import Database from "better-sqlite3";
 import path from "node:path";
 import postgres, { Sql } from "postgres";
 import { itemImage } from "@/lib/item-images";
+import { oldPriceDate } from "@/lib/old-price-dates";
 import { snapshotTime } from "@/lib/snapshot-date";
 import freshness from "@/lib/snapshot-freshness.json";
-import type { CurrentPrice, Dataset, HistoryPoint, MarketDetail, MarketPage, MarketSort, MarketSummary, Mover, Movers, SearchOptions, WatchlistQuote } from "@/lib/types";
+import type { CurrentPrice, Dataset, HistoryPoint, MarketDetail, MarketPage, ItemMarket, MarketSort, MarketSummary, Mover, Movers, SearchOptions, Suggestions, WatchlistQuote } from "@/lib/types";
 
 type Row = Record<string, unknown>;
 const datasets = new Set<Dataset>(["unusual", "community"]);
@@ -57,16 +58,25 @@ export const isMarketSort = (value: unknown): value is MarketSort => typeof valu
 // Unusual markets are told apart by effect, community prices by quality.
 const variantColumn = (dataset: Dataset) => dataset === "unusual" ? "m.effect_name" : "m.quality";
 
+/** One condition per typed word: each must start a word somewhere in `text`. */
+function wordFilter(text: string, query: string): { conditions: string[]; params: string[] } {
+  const words = query.trim().toLowerCase().split(/[\s-]+/).filter(Boolean).slice(0, 8);
+  // The leading space lets "% word%" match word starts, so "team" does not match "Steaming".
+  const haystack = `REPLACE(LOWER(' ' || ${text}),'-',' ')`;
+  return {
+    conditions: words.map(() => `${haystack} LIKE ? ESCAPE '!'`),
+    params: words.map(word => `% ${word.replace(/[!%_]/g, "!$&")}%`),
+  };
+}
+
 /** Every word must start a word in the item, effect, quality or dataset, in any order. */
 export async function searchMarkets(dataset: string, options: SearchOptions = {}): Promise<MarketPage> {
   validateDataset(dataset);
-  const words = (options.query ?? "").trim().toLowerCase().split(/[\s-]+/).filter(Boolean).slice(0, 8);
   const limit = Math.min(Math.max(Math.trunc(options.limit ?? PAGE_SIZE), 1), 100);
   const sort = isMarketSort(options.sort) ? options.sort : "name";
-  // The leading space lets "% word%" match word starts, so "team" does not match "Steaming".
-  const haystack = "REPLACE(LOWER(' ' || m.item_name || ' ' || COALESCE(m.effect_name,'') || ' ' || COALESCE(m.quality,'') || ' ' || m.dataset),'-',' ')";
-  const conditions = ["m.dataset=?", ...words.map(() => `${haystack} LIKE ? ESCAPE '!'`)];
-  const params: unknown[] = [dataset, ...words.map(word => `% ${word.replace(/[!%_]/g, "!$&")}%`)];
+  const match = wordFilter("m.item_name || ' ' || COALESCE(m.effect_name,'') || ' ' || COALESCE(m.quality,'') || ' ' || m.dataset", options.query ?? "");
+  const conditions = ["m.dataset=?", ...match.conditions];
+  const params: unknown[] = [dataset, ...match.params];
   if (options.variant) { conditions.push(`${variantColumn(dataset)}=?`); params.push(options.variant); }
   const from = `FROM markets m ${currentPriceJoin("JOIN")} WHERE ${conditions.join(" AND ")}`;
   const total = num((await queryRows(`SELECT COUNT(*) AS total ${from}`, params))[0].total);
@@ -93,42 +103,53 @@ export async function marketVariants(dataset: Dataset): Promise<string[]> {
 
 const MOVER_DAYS = 30;
 const MOVER_COUNT = 6;
+// A price this old was probably out of date, so its jump is listed separately.
+const STALE_DAYS = 365;
 // Cheaper items swing wildly in percentage terms, so they are left out of the lists.
 const moverFloor: Record<Dataset, number> = { unusual: 5, community: 1 };
 const moverCache = new Map<string, Promise<Movers>>();
 
+const isoBefore = (time: number, days: number) => new Date(time - days * 86_400_000).toISOString().slice(0, 19);
+const optionalText = (value: unknown) => value == null || value === "" ? null : String(value);
+
 async function findMovers(dataset: Dataset, latest: number): Promise<Movers> {
-  const cutoff = new Date(latest - MOVER_DAYS * 86_400_000).toISOString().slice(0, 19);
+  const cutoff = isoBefore(latest, MOVER_DAYS);
+  const staleBefore = isoBefore(latest, MOVER_DAYS + STALE_DAYS);
   // The hosted database stores only changes, so the price on the cutoff date is the
   // last one recorded before it. Local SQLite has every market in every snapshot.
   const before = process.env.DATABASE_URL
-    ? `SELECT DISTINCT ON (p.market_id) p.market_id,p.price_keys AS prior_keys
+    ? `SELECT DISTINCT ON (p.market_id) p.market_id,p.price_keys AS prior_keys,p.source_updated_at AS prior_set_at
        FROM price_observations p JOIN snapshots ps ON ps.snapshot_id=p.snapshot_id
        WHERE ps.dataset=? AND ps.collected_at<=?
        ORDER BY p.market_id,ps.collected_at DESC`
-    : `SELECT market_id,price_keys AS prior_keys FROM price_observations
+    : `SELECT market_id,price_keys AS prior_keys,source_updated_at AS prior_set_at FROM price_observations
        WHERE snapshot_id=(SELECT snapshot_id FROM snapshots WHERE dataset=? AND collected_at<=?
                           ORDER BY collected_at DESC LIMIT 1)`;
   const rows = await queryRows(
     `WITH before AS (${before}), priced AS (
        SELECT m.stable_id,m.dataset,m.defindex,m.item_name,m.effect_name,m.quality,m.craftable,
-              s.collected_at,o.price_keys,o.price_ref,b.prior_keys
+              s.collected_at,o.price_keys,o.price_ref,b.prior_keys,b.prior_set_at
        FROM markets m JOIN before b ON b.market_id=m.market_id
        ${currentPriceJoin("JOIN")} WHERE m.dataset=?
-     ), ranked AS (
-       SELECT priced.*, ROW_NUMBER() OVER (
-         PARTITION BY CASE WHEN price_keys>prior_keys THEN 1 ELSE 0 END
-         ORDER BY CASE WHEN price_keys>prior_keys THEN -price_keys/prior_keys ELSE price_keys/prior_keys END, stable_id
-       ) AS place
-       FROM priced WHERE prior_keys>=? AND ABS(price_keys-prior_keys)>=0.005
      )
-     SELECT * FROM ranked WHERE place<=? ORDER BY place`,
-    [dataset, cutoff, dataset, moverFloor[dataset], MOVER_COUNT],
+     SELECT * FROM priced WHERE prior_keys>=? AND ABS(price_keys-prior_keys)>=0.005
+     ORDER BY stable_id`,
+    [dataset, cutoff, dataset, moverFloor[dataset]],
   );
-  const movers: Mover[] = rows.map(row => ({ ...summary(row), priorKeys: num(row.prior_keys) }));
+  const movers: Mover[] = rows.map(row => {
+    const priorKeys = num(row.prior_keys);
+    const priorSetAt = optionalText(row.prior_set_at) ?? oldPriceDate(String(row.stable_id), priorKeys);
+    return { ...summary(row), priorKeys, priorSetAt };
+  });
+  const stale = (mover: Mover) => mover.priorSetAt !== null && mover.priorSetAt < staleBefore;
+  const size = (mover: Mover) => Math.max(mover.priceKeys / mover.priorKeys, mover.priorKeys / mover.priceKeys);
+  const largest = (group: Mover[]) => group.sort((left, right) => size(right) - size(left)).slice(0, MOVER_COUNT);
+  const recent = movers.filter(mover => !stale(mover));
   return {
-    rising: movers.filter(mover => mover.priceKeys > mover.priorKeys),
-    falling: movers.filter(mover => mover.priceKeys < mover.priorKeys),
+    rising: largest(recent.filter(mover => mover.priceKeys > mover.priorKeys)),
+    // A fall from 10 to 5 is as large as a rise from 5 to 10.
+    falling: largest(recent.filter(mover => mover.priceKeys < mover.priorKeys)),
+    repriced: largest(movers.filter(stale)),
     days: MOVER_DAYS,
   };
 }
@@ -143,6 +164,61 @@ export function priceMovers(dataset: Dataset, latest: number): Promise<Movers> {
     cached.catch(() => moverCache.delete(key));
   }
   return cached;
+}
+
+/** Every priced effect and quality of one item, dearest first. */
+export async function itemMarkets(name: string): Promise<{ unusual: ItemMarket[]; community: ItemMarket[] }> {
+  // The two price lists do not always agree on a leading "The".
+  const bare = name.replace(/^The /, "");
+  const found = await Promise.all((["unusual", "community"] as const).map(dataset => queryRows(
+    `SELECT m.stable_id,m.dataset,m.defindex,m.item_name,m.effect_name,m.quality,m.craftable,
+            s.collected_at,o.price_keys,o.price_ref,o.source_updated_at
+     FROM markets m ${currentPriceJoin("JOIN")}
+     WHERE m.dataset=? AND m.item_name IN (?,?)
+     ORDER BY o.price_keys DESC,m.effect_name,m.quality,m.stable_id`,
+    [dataset, bare, `The ${bare}`],
+  )));
+  const toItem = (row: Row): ItemMarket => ({ ...summary(row), priceSetAt: optionalText(row.source_updated_at) });
+  return { unusual: found[0].map(toItem), community: found[1].map(toItem) };
+}
+
+/** Items and effects that match what has been typed so far. */
+export async function searchSuggestions(dataset: string, query: string): Promise<Suggestions> {
+  validateDataset(dataset);
+  const text = query.trim().slice(0, 60);
+  const none: Suggestions = { items: [], effects: [], markets: [] };
+  if (text.length < 2) return none;
+
+  async function names(column: string, limit: number): Promise<Row[]> {
+    const match = wordFilter(column, text);
+    if (!match.conditions.length) return [];
+    const prefix = `${text.toLowerCase().replace(/[!%_]/g, "!$&")}%`;
+    return queryRows(
+      `SELECT ${column} AS name,MIN(m.defindex) AS defindex,COUNT(*) AS total
+       FROM markets m ${currentPriceJoin("JOIN")}
+       WHERE m.dataset=? AND ${match.conditions.join(" AND ")}
+       GROUP BY ${column}
+       ORDER BY CASE WHEN LOWER(${column}) LIKE ? ESCAPE '!' THEN 0 ELSE 1 END,LENGTH(${column}),${column}
+       LIMIT ?`,
+      [dataset, ...match.params, prefix, limit],
+    );
+  }
+
+  const [items, effects] = await Promise.all([
+    names("m.item_name", 5),
+    dataset === "unusual" ? names("m.effect_name", 4) : Promise.resolve<Row[]>([]),
+  ]);
+  // "burning flames team captain" names no single item or effect, only a market.
+  const markets = items.length || effects.length ? [] : (await searchMarkets(dataset, { query: text, limit: 5 })).markets;
+  return {
+    items: items.map(row => ({
+      name: String(row.name),
+      count: num(row.total),
+      imageUrl: itemImage(row.defindex == null ? null : num(row.defindex), String(row.name)),
+    })),
+    effects: effects.map(row => ({ name: String(row.name), count: num(row.total) })),
+    markets,
+  };
 }
 
 export async function marketDetail(id: string): Promise<MarketDetail|null> {

@@ -3,6 +3,7 @@ import { Suspense } from "react";
 
 import { ItemSlot } from "@/components/item-slot";
 import { Movers } from "@/components/movers";
+import { SearchBox } from "@/components/search-box";
 import { keys, variantName } from "@/lib/format";
 import { isMarketSort, latestSnapshotStatuses, marketVariants, searchMarkets } from "@/lib/market-repository";
 import { formatSnapshotDate } from "@/lib/snapshot-date";
@@ -50,7 +51,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<Par
       <form className="search">
         <div className="search-main">
           <label htmlFor="q">Item or effect</label>
-          <input key={q} id="q" name="q" defaultValue={q} placeholder="Try Team Captain or Burning Flames" />
+          <SearchBox key={q} defaultValue={q} />
           <select key={dataset} name="dataset" aria-label="Dataset" defaultValue={dataset}>
             <option value="unusual">Unusual markets</option>
             <option value="community">Community prices</option>

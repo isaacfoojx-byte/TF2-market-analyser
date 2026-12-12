@@ -21,7 +21,7 @@ const community = {
 
 async function openMarket(page: Page, market: typeof unusual) {
   await page.goto("/");
-  await page.getByRole("textbox", { name: "Item or effect" }).fill(market.name);
+  await page.getByRole("combobox", { name: "Item or effect" }).fill(market.name);
   await page.getByRole("combobox", { name: "Dataset" }).selectOption(market.dataset);
   await page.getByRole("button", { name: "Search", exact: true }).click();
   const result = page.getByRole("link", { name: new RegExp(`${market.name} ${market.variant}`) });
@@ -67,6 +67,39 @@ test("the homepage lists the biggest price changes with item pictures", async ({
   await expect(mover).toContainText("+50%");
   await expect(mover).toContainText("was 100 keys");
   await expect(mover.locator("img")).toHaveAttribute("src", /^https:\/\/media\.steampowered\.com\//);
+});
+
+test("changes to prices older than a year are listed apart", async ({ page }) => {
+  await page.goto("/");
+  const movers = page.getByRole("region", { name: "Biggest price changes" });
+  const old = movers.locator(".mover-group", { has: page.getByRole("heading", { name: "Old prices updated" }) });
+  await expect(old.getByRole("link", { name: /Team Captain Sunbeams/ })).toContainText("was 20 keys, set Nov 2014");
+  // This earlier price has no date in its history row.
+  await expect(old.getByRole("link", { name: /A Hat to Kill For/ })).toContainText("was 24 keys, set Dec 2017");
+  const rising = movers.locator(".mover-group", { has: page.getByRole("heading", { name: "Going up" }) });
+  await expect(rising).not.toContainText("Sunbeams");
+});
+
+test("an item page compares every effect of one item", async ({ page }) => {
+  await page.goto("/markets/" + encodeURIComponent("tf2:unusual:378:13:tradable:craftable"));
+  await page.getByRole("link", { name: "Compare every Team Captain price" }).click();
+  const effects = page.getByRole("region", { name: "Unusual effects" }).getByRole("link");
+  await expect(effects).toHaveCount(3);
+  await expect(effects.first()).toContainText("Sunbeams");
+  await page.getByRole("link", { name: "Lowest price" }).click();
+  await expect(effects.first()).toContainText("Burning Flames");
+});
+
+test("search suggests items while typing and works from the keyboard", async ({ page }) => {
+  await page.goto("/");
+  const field = page.getByRole("combobox", { name: "Item or effect" });
+  await field.pressSequentially("team capt");
+  const option = page.getByRole("option", { name: /Team Captain\s*Item, 3 prices/ });
+  await expect(option).toBeVisible();
+  await field.press("ArrowDown");
+  await expect(option).toHaveAttribute("aria-selected", "true");
+  await field.press("Enter");
+  await expect(page.getByRole("heading", { level: 1, name: "Team Captain" })).toBeVisible();
 });
 
 test("search matches words across item and effect in any order", async ({ page }) => {

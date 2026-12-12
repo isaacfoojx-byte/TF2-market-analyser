@@ -5,7 +5,7 @@ import { notFound } from "next/navigation";
 import { ItemSlot } from "@/components/item-slot";
 import { PriceChart } from "@/components/price-chart";
 import { SaveMarket } from "@/components/save-market";
-import { keys, variantName } from "@/lib/format";
+import { itemHref, keys, variantName } from "@/lib/format";
 import { marketDetail } from "@/lib/market-repository";
 import { priceSteps } from "@/lib/price-series";
 import { formatSnapshotDate } from "@/lib/snapshot-date";
@@ -37,6 +37,7 @@ export default async function MarketPage({ params }: Props) {
         <div className="detail-name">
           <h1>{market.itemName}</h1>
           <p className="variant" data-quality={market.quality?.toLowerCase() ?? "unusual"}>{market.effectName ? `Unusual, ${market.effectName} effect` : variantName(market)}</p>
+          <p className="all-link"><Link href={itemHref(market.itemName)}>Compare every {market.itemName} price</Link></p>
           <SaveMarket stableId={market.stableId} />
         </div>
         <aside className="current">

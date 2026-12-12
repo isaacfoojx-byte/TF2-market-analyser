@@ -7,5 +7,12 @@ export type WatchlistQuote = Pick<MarketDetail, "stableId" | "itemName" | "effec
 export type MarketSort = "name" | "price-desc" | "price-asc";
 export type SearchOptions = { query?: string; variant?: string; sort?: string; page?: number; limit?: number };
 export type MarketPage = { markets: MarketSummary[]; total: number; page: number; pages: number };
-export type Mover = MarketSummary & { priorKeys: number };
-export type Movers = { rising: Mover[]; falling: Mover[]; days: number };
+/** `priceSetAt` is when backpack.tf last set the price, if it says. */
+export type Mover = MarketSummary & { priorKeys: number; priorSetAt: string | null };
+export type Movers = { rising: Mover[]; falling: Mover[]; repriced: Mover[]; days: number };
+export type ItemMarket = MarketSummary & { priceSetAt: string | null };
+export type Suggestions = {
+  items: { name: string; count: number; imageUrl: string | null }[];
+  effects: { name: string; count: number }[];
+  markets: MarketSummary[];
+};
