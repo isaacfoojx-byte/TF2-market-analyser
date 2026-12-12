@@ -81,6 +81,13 @@ database for faster historical queries. See
 [Historical database](docs/historical-database.md) for the schema and commands,
 and [Storage decision](docs/storage-decision.md) for the SQLite-to-PostgreSQL path.
 
+The daily **Verify PostgreSQL snapshot publication** workflow summarizes the
+latest archive and PostgreSQL timestamps, archive age, and publication result
+for both feeds. After three failed attempts it adds one error to the run
+summary page and marks the run as failed. The scheduled workflow owner can
+receive these alerts by choosing **Only notify for failed workflows** in their
+[GitHub Actions notification settings](https://docs.github.com/en/subscriptions-and-notifications/how-tos/managing-github-actions-notifications).
+
 Optional S3-compatible backups now compress snapshots and quality reports, verify
 uploaded bytes, and support checksum-verified restoration. See
 [Snapshot archive setup](docs/snapshot-archive.md) to backfill existing data and
