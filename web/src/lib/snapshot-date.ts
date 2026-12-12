@@ -1,4 +1,4 @@
-const snapshotDate = new Intl.DateTimeFormat(undefined, { timeZone: "UTC" });
+const snapshotDate = new Intl.DateTimeFormat("en-GB", { timeZone: "UTC", day: "numeric", month: "short", year: "numeric" });
 
 export function snapshotTime(timestamp: string): number {
   // Older snapshots omit the offset. Use their recorded clock time consistently across environments.

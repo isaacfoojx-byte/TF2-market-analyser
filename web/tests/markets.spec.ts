@@ -6,7 +6,8 @@ const unusual = {
   variant: "Blizzardy Storm",
   price: "166 keys",
   snapshot: "2026-12-11T18:04:47Z",
-  points: ["2026-07-21T00:59:16Z", "2026-10-03T05:17:00Z", "2026-11-13T06:42:16Z", "2026-12-11T17:56:25Z"],
+  changes: ["21 Jul 2026", "3 Oct 2026"],
+  confirmed: "2026-12-11T18:04:47Z",
 };
 const community = {
   dataset: "community",
@@ -14,13 +15,14 @@ const community = {
   variant: "Unique",
   price: "0.47 keys",
   snapshot: "2026-12-11T15:50:05",
-  points: ["2026-08-07T15:30:49Z", "2026-09-16T05:17:45Z", "2026-11-13T07:20:11Z", "2026-11-24T10:27:12Z"],
+  changes: ["7 Aug 2026", "16 Sept 2026", "13 Nov 2026", "24 Nov 2026"],
+  confirmed: "2026-12-11T15:50:05Z",
 };
 
 async function openMarket(page: Page, market: typeof unusual) {
   await page.goto("/");
   await page.getByRole("textbox", { name: "Item or effect" }).fill(market.name);
-  await page.getByRole("combobox").selectOption(market.dataset);
+  await page.getByRole("combobox", { name: "Dataset" }).selectOption(market.dataset);
   await page.getByRole("button", { name: "Search", exact: true }).click();
   const result = page.getByRole("link", { name: new RegExp(`${market.name} ${market.variant}`) });
   await expect(result).toContainText(market.price);
@@ -43,26 +45,28 @@ test("the homepage shows the latest published snapshot for both feeds", async ({
 });
 
 for (const market of [unusual, community]) {
-  test(`${market.name} ${market.variant} has a current quote and elapsed-time history`, async ({ page }) => {
+  test(`${market.name} ${market.variant} has a current quote and step history`, async ({ page }) => {
     await openMarket(page, market);
     const chart = page.getByRole("img", { name: /Price history from/ });
     await expect(chart).toBeVisible();
-    await expect(chart.locator("path.trend")).toHaveAttribute("d", /^M .+ L /);
-    await expect(chart.locator("circle")).toHaveCount(market.points.length);
-    const marks = await chart.locator("circle").evaluateAll(circles => circles.map(circle => ({
-      x: Number(circle.getAttribute("cx")),
-      title: circle.querySelector("title")?.textContent ?? "",
-    })));
-    const dates = market.points.map(point => Date.parse(point));
-    const plottedDate = new Intl.DateTimeFormat(undefined, { timeZone: "UTC" });
-    expect(marks.at(-1)!.x).toBeGreaterThan(marks[0].x);
-    for (const [index, mark] of marks.entries()) {
-      const ratio = (mark.x - marks[0].x) / (marks.at(-1)!.x - marks[0].x);
-      expect(ratio).toBeCloseTo((dates[index] - dates[0]) / (dates.at(-1)! - dates[0]), 10);
-      expect(mark.title).toContain(plottedDate.format(dates[index]));
-    }
+    await expect(chart.locator("path.trend")).toHaveAttribute("d", /^M .+ H /);
+    // One mark for the first price and one for each change; the line runs on to the latest snapshot.
+    const marks = chart.locator("circle.mark");
+    await expect(marks).toHaveCount(market.changes.length);
+    await expect(marks.locator("title").first()).toContainText(market.changes[0]);
+    const lastX = Number(await marks.last().getAttribute("cx"));
+    const endX = Number(await chart.locator("circle.end-mark").getAttribute("cx"));
+    expect(endX).toBeGreaterThan(lastX);
+    await expect(page.locator(".chart figcaption time").last()).toHaveAttribute("datetime", new Date(market.confirmed).toISOString());
   });
 }
+
+test("search matches words across item and effect in any order", async ({ page }) => {
+  await page.goto("/?q=storm+team+captain");
+  await expect(page.getByRole("link", { name: /Team Captain Blizzardy Storm/ })).toBeVisible();
+  await page.goto("/?q=storm+captain+nothing");
+  await expect(page.getByText(/No markets matched/)).toBeVisible();
+});
 
 test("the first enabled watchlist click saves on a fresh load with delayed scripts", async ({ page }) => {
   const scripts = Promise.withResolvers<void>();
