@@ -1,6 +1,8 @@
 import Database from "better-sqlite3";
 import path from "node:path";
 import postgres, { Sql } from "postgres";
+import { snapshotTime } from "@/lib/snapshot-date";
+import freshness from "@/lib/snapshot-freshness.json";
 import type { CurrentPrice, Dataset, HistoryPoint, MarketDetail, MarketSummary, WatchlistQuote } from "@/lib/types";
 
 type Row = Record<string, unknown>;
@@ -15,6 +17,17 @@ let local: Database.Database | undefined;
 let remote: Sql | undefined;
 function sqlite() { const file = process.env.TFANALYTICS_SQLITE_PATH ?? path.resolve(process.cwd(), "..", "database", "market_v2.db"); local ??= new Database(file, { readonly: true, fileMustExist: true }); local.pragma("query_only = ON"); return local; }
 function pg() { if (!process.env.DATABASE_URL) throw new Error("DATABASE_URL is not configured"); remote ??= postgres(process.env.DATABASE_URL, { max: 5, idle_timeout: 20, connect_timeout: 10, ssl: "require" }); return remote; }
+
+export async function latestSnapshotStatuses() {
+  const sql = "SELECT dataset, MAX(collected_at) AS collected_at FROM snapshots GROUP BY dataset";
+  const rows = process.env.DATABASE_URL ? await pg().unsafe(sql) as Row[] : sqlite().prepare(sql).all() as Row[];
+  const cutoff = Date.now() - freshness.maxAgeHours * 3_600_000;
+  return new Map(rows.map(row => {
+    const timestamp = String(row.collected_at);
+    const time = snapshotTime(timestamp);
+    return [String(row.dataset), { timestamp, time, stale: time < cutoff }];
+  }));
+}
 
 function currentPriceJoin(join: "JOIN" | "LEFT JOIN") {
   // The local SQLite importer retains every priced observation instead of materializing current_prices.

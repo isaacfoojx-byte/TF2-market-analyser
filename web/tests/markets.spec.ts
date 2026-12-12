@@ -35,6 +35,13 @@ async function openMarket(page: Page, market: typeof unusual) {
   await expect(current.locator("time")).toHaveText(visibleDate);
 }
 
+test("the homepage shows the latest published snapshot for both feeds", async ({ page }) => {
+  await page.goto("/");
+  const status = page.getByRole("complementary", { name: "Last successful snapshots" });
+  await expect(status.locator("time").nth(0)).toHaveAttribute("datetime", unusual.snapshot);
+  await expect(status.locator("time").nth(1)).toHaveAttribute("datetime", community.snapshot);
+});
+
 for (const market of [unusual, community]) {
   test(`${market.name} ${market.variant} has a current quote and elapsed-time history`, async ({ page }) => {
     await openMarket(page, market);

@@ -27,3 +27,8 @@ header nav a:hover { color: var(--gold); }
 .watchlist-market [role=status] { font-size: .88rem; font-weight: 650; margin-bottom: 0; }
 .target-met { color: var(--green); }
 .target-pending { color: var(--muted); }
+.hero .snapshot-status { display: block; }
+.snapshot-status dl { display: grid; gap: 8px; margin: 10px 0 0; }
+.snapshot-status dt { font-weight: 650; }
+.snapshot-status dd { margin: 0; }
+.snapshot-stale { color: var(--red); margin-left: 8px; }
