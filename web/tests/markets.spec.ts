@@ -57,6 +57,36 @@ for (const market of [unusual, community]) {
   });
 }
 
+test("the first enabled watchlist click saves on a fresh load with delayed scripts", async ({ page }) => {
+  const scripts = Promise.withResolvers<void>();
+  let heldRequests = 0;
+  await page.route("**/_next/static/**", async route => {
+    if (route.request().resourceType() === "script") {
+      heldRequests++;
+      await scripts.promise;
+    }
+    await route.continue();
+  });
+
+  const button = page.getByRole("button", { name: /watchlist/i });
+  try {
+    await page.goto(`/markets/${encodeURIComponent("tf2:unusual:378:30:tradable:craftable")}`, { waitUntil: "commit" });
+    await expect(button).toBeVisible();
+    await expect.poll(() => heldRequests).toBeGreaterThan(0);
+    await expect(button).toBeDisabled();
+  } finally {
+    scripts.resolve();
+  }
+
+  const save = page.getByRole("button", { name: "Save to watchlist", exact: true });
+  await expect(save).toBeEnabled();
+  await save.click();
+  const saved = page.getByRole("button", { name: "Saved to watchlist", exact: true });
+  await expect(saved).toHaveAttribute("aria-pressed", "true");
+  await page.reload();
+  await expect(saved).toHaveAttribute("aria-pressed", "true");
+});
+
 test("watchlist keeps targets and distinguishes the confirmation date from the last price change", async ({ page }) => {
   await openMarket(page, unusual);
   await page.getByRole("button", { name: "Save to watchlist" }).click();

@@ -62,7 +62,7 @@ type QuoteResult = { query: string; revision: number; data?: WatchlistQuote[] };
 
 export function WatchlistPanel() {
   const saved = useWatchlist();
-  const query = new URLSearchParams(saved.map(({ stableId }) => ["id", stableId])).toString();
+  const query = new URLSearchParams(saved?.map(({ stableId }) => ["id", stableId])).toString();
   const [revision, setRevision] = useState(0);
   const [result, setResult] = useState<QuoteResult>();
 
@@ -82,6 +82,8 @@ export function WatchlistPanel() {
     void load();
     return () => controller.abort();
   }, [query, revision]);
+
+  if (saved === null) return <p role="status">Loading watchlist…</p>;
 
   if (!saved.length) {
     return <p className="empty">No saved markets yet. <Link href="/">Find a market</Link> to start.</p>;
