@@ -3,7 +3,7 @@ import path from "node:path";
 import postgres, { Sql } from "postgres";
 import { snapshotTime } from "@/lib/snapshot-date";
 import freshness from "@/lib/snapshot-freshness.json";
-import type { CurrentPrice, Dataset, HistoryPoint, MarketDetail, MarketSummary, WatchlistQuote } from "@/lib/types";
+import type { CurrentPrice, Dataset, HistoryPoint, MarketDetail, MarketPage, MarketSort, MarketSummary, SearchOptions, WatchlistQuote } from "@/lib/types";
 
 type Row = Record<string, unknown>;
 const datasets = new Set<Dataset>(["unusual", "community"]);
@@ -39,22 +39,56 @@ function currentPriceJoin(join: "JOIN" | "LEFT JOIN") {
   return `${join} ${observations} ${join} snapshots s ON s.snapshot_id=o.snapshot_id`;
 }
 
-export async function latestMarkets(dataset: string, limit=30): Promise<MarketSummary[]> {
-  validateDataset(dataset); const safe=Math.min(Math.max(limit,1),100); let rows: Row[];
-  const latestSql = `SELECT m.stable_id,m.dataset,m.item_name,m.effect_name,m.quality,m.craftable,s.collected_at,o.price_keys,o.price_ref
-    FROM markets m ${currentPriceJoin("JOIN")} WHERE m.dataset=$dataset ORDER BY m.item_name,m.effect_name,m.quality LIMIT $limit`;
-  if (process.env.DATABASE_URL) rows=await pg().unsafe(latestSql.replace("$dataset","$1").replace("$limit","$2"),[dataset,safe]) as Row[];
-  else rows=sqlite().prepare(latestSql.replace("$dataset","?").replace("$limit","?")).all(dataset,safe) as Row[];
-  return rows.map(summary);
+async function queryRows(sql: string, params: unknown[]): Promise<Row[]> {
+  if (!process.env.DATABASE_URL) return sqlite().prepare(sql).all(...params) as Row[];
+  let position = 0;
+  return await pg().unsafe(sql.replace(/\?/g, () => `$${++position}`), params as string[]) as Row[];
 }
-export async function searchMarkets(dataset: string, query: string, limit=30): Promise<MarketSummary[]> {
-  validateDataset(dataset); const term=query.trim(); if (!term) return latestMarkets(dataset,limit); const safe=Math.min(Math.max(limit,1),100); const pattern=`%${term}%`;
-  const sql=`SELECT m.stable_id,m.dataset,m.item_name,m.effect_name,m.quality,m.craftable,s.collected_at,o.price_keys,o.price_ref FROM markets m ${currentPriceJoin("JOIN")} WHERE m.dataset=$dataset AND (LOWER(m.item_name) LIKE LOWER($pattern) OR LOWER(COALESCE(m.effect_name,'')) LIKE LOWER($pattern)) ORDER BY m.item_name,m.effect_name,m.quality LIMIT $limit`;
-  let rows: Row[];
-  if (process.env.DATABASE_URL) rows=await pg().unsafe(sql.replaceAll("$dataset","$1").replaceAll("$pattern","$2").replace("$limit","$3"),[dataset,pattern,safe]) as Row[];
-  else rows=sqlite().prepare(sql.replace("$dataset","?").replaceAll("$pattern","?").replace("$limit","?")).all(dataset,pattern,pattern,safe) as Row[];
-  return rows.map(summary);
+
+export const PAGE_SIZE = 30;
+const orderings: Record<MarketSort, string> = {
+  name: "m.item_name,m.effect_name,m.quality,m.stable_id",
+  "price-desc": "o.price_keys DESC,m.item_name,m.effect_name,m.stable_id",
+  "price-asc": "o.price_keys ASC,m.item_name,m.effect_name,m.stable_id",
+};
+export const isMarketSort = (value: unknown): value is MarketSort => typeof value === "string" && Object.hasOwn(orderings, value);
+// Unusual markets are told apart by effect, community prices by quality.
+const variantColumn = (dataset: Dataset) => dataset === "unusual" ? "m.effect_name" : "m.quality";
+
+/** Every word must start a word in the item, effect, quality or dataset, in any order. */
+export async function searchMarkets(dataset: string, options: SearchOptions = {}): Promise<MarketPage> {
+  validateDataset(dataset);
+  const words = (options.query ?? "").trim().toLowerCase().split(/[\s-]+/).filter(Boolean).slice(0, 8);
+  const limit = Math.min(Math.max(Math.trunc(options.limit ?? PAGE_SIZE), 1), 100);
+  const sort = isMarketSort(options.sort) ? options.sort : "name";
+  // The leading space lets "% word%" match word starts, so "team" does not match "Steaming".
+  const haystack = "REPLACE(LOWER(' ' || m.item_name || ' ' || COALESCE(m.effect_name,'') || ' ' || COALESCE(m.quality,'') || ' ' || m.dataset),'-',' ')";
+  const conditions = ["m.dataset=?", ...words.map(() => `${haystack} LIKE ? ESCAPE '!'`)];
+  const params: unknown[] = [dataset, ...words.map(word => `% ${word.replace(/[!%_]/g, "!$&")}%`)];
+  if (options.variant) { conditions.push(`${variantColumn(dataset)}=?`); params.push(options.variant); }
+  const from = `FROM markets m ${currentPriceJoin("JOIN")} WHERE ${conditions.join(" AND ")}`;
+  const total = num((await queryRows(`SELECT COUNT(*) AS total ${from}`, params))[0].total);
+  const pages = Math.max(Math.ceil(total / limit), 1);
+  const page = Math.min(Math.max(Math.trunc(options.page ?? 1) || 1, 1), pages);
+  const rows = await queryRows(
+    `SELECT m.stable_id,m.dataset,m.item_name,m.effect_name,m.quality,m.craftable,s.collected_at,o.price_keys,o.price_ref
+     ${from} ORDER BY ${orderings[sort]} LIMIT ? OFFSET ?`,
+    [...params, limit, (page - 1) * limit],
+  );
+  return { markets: rows.map(summary), total, page, pages };
 }
+
+/** Effects (Unusual) or qualities (community) that have a current price. */
+export async function marketVariants(dataset: Dataset): Promise<string[]> {
+  const column = variantColumn(dataset);
+  const rows = await queryRows(
+    `SELECT DISTINCT ${column} AS variant FROM markets m ${currentPriceJoin("JOIN")}
+     WHERE m.dataset=? AND ${column} IS NOT NULL ORDER BY variant`,
+    [dataset],
+  );
+  return rows.map(row => String(row.variant));
+}
+
 export async function marketDetail(id: string): Promise<MarketDetail|null> {
   const marketSql = `SELECT m.stable_id,m.dataset,m.item_name,m.effect_name,m.quality,m.craftable,m.first_seen_at,m.last_seen_at,
     s.collected_at,o.price_keys,o.price_ref

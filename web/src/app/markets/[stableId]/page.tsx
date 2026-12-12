@@ -5,6 +5,7 @@ import { notFound } from "next/navigation";
 import { PriceChart } from "@/components/price-chart";
 import { SaveMarket } from "@/components/save-market";
 import { marketDetail } from "@/lib/market-repository";
+import { priceSteps } from "@/lib/price-series";
 import { formatSnapshotDate } from "@/lib/snapshot-date";
 
 type Props = { params: Promise<{ stableId: string }> };
@@ -25,6 +26,7 @@ export default async function MarketPage({ params }: Props) {
   const { currentPrice, history } = market;
   const first = history[0];
   const latest = currentPrice ?? history.at(-1);
+  const changes = Math.max(priceSteps(history).length - 1, 0);
   const movement = first && latest ? (latest.priceKeys - first.priceKeys) / first.priceKeys * 100 : null;
 
   return (
@@ -47,7 +49,7 @@ export default async function MarketPage({ params }: Props) {
       </section>
 
       <section className="metrics">
-        <article><small>Observations</small><strong>{history.length}</strong><span>plotted price points</span></article>
+        <article><small>Price changes</small><strong>{changes}</strong><span>since first recorded</span></article>
         <article>
           <small>Full-period movement</small>
           <strong className={movement != null && movement < 0 ? "down" : "up"}>
@@ -61,9 +63,9 @@ export default async function MarketPage({ params }: Props) {
       <section className="chart-panel">
         <div className="section-title">
           <div><p className="eyebrow">PRICE HISTORY</p><h2>Guide price in keys</h2></div>
-          <span>Hover over a point for its value</span>
+          <span>Hover or tap to read a price</span>
         </div>
-        <PriceChart points={history} />
+        <PriceChart points={history} asOf={currentPrice?.collectedAt} />
       </section>
       <section className="note">
         <strong>How to read this</strong>

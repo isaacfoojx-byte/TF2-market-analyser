@@ -4,3 +4,6 @@ export type MarketSummary = CurrentPrice & { stableId: string; dataset: Dataset;
 export type HistoryPoint = { collectedAt: string; priceKeys: number; priceRef: number; keyPriceRef: number | null; sourceUpdatedAt: string | null; qualityFlags: string | null };
 export type MarketDetail = { stableId: string; dataset: Dataset; itemName: string; effectName: string | null; quality: string | null; craftable: boolean | null; firstSeenAt: string; lastSeenAt: string; currentPrice: CurrentPrice | null; history: HistoryPoint[] };
 export type WatchlistQuote = Pick<MarketDetail, "stableId" | "itemName" | "effectName" | "quality" | "craftable" | "currentPrice"> & { lastChangedAt: string | null };
+export type MarketSort = "name" | "price-desc" | "price-asc";
+export type SearchOptions = { query?: string; variant?: string; sort?: string; page?: number; limit?: number };
+export type MarketPage = { markets: MarketSummary[]; total: number; page: number; pages: number };
