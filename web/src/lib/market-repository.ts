@@ -1,16 +1,18 @@
 import Database from "better-sqlite3";
 import path from "node:path";
 import postgres, { Sql } from "postgres";
+import { itemImage } from "@/lib/item-images";
 import { snapshotTime } from "@/lib/snapshot-date";
 import freshness from "@/lib/snapshot-freshness.json";
-import type { CurrentPrice, Dataset, HistoryPoint, MarketDetail, MarketPage, MarketSort, MarketSummary, SearchOptions, WatchlistQuote } from "@/lib/types";
+import type { CurrentPrice, Dataset, HistoryPoint, MarketDetail, MarketPage, MarketSort, MarketSummary, Mover, Movers, SearchOptions, WatchlistQuote } from "@/lib/types";
 
 type Row = Record<string, unknown>;
 const datasets = new Set<Dataset>(["unusual", "community"]);
 function validateDataset(value: string): asserts value is Dataset { if (!datasets.has(value as Dataset)) throw new RangeError(`Unsupported dataset: ${value}`); }
 const num = (value: unknown) => typeof value === "number" ? value : Number(value);
 const currentPrice = (r: Row): CurrentPrice => ({ collectedAt: String(r.collected_at), priceKeys: num(r.price_keys), priceRef: num(r.price_ref) });
-const summary = (r: Row): MarketSummary => ({ stableId: String(r.stable_id), dataset: String(r.dataset) as Dataset, itemName: String(r.item_name), effectName: r.effect_name == null ? null : String(r.effect_name), quality: r.quality == null ? null : String(r.quality), craftable: r.craftable == null ? null : Boolean(r.craftable), ...currentPrice(r) });
+const image = (r: Row) => itemImage(r.defindex == null ? null : num(r.defindex), String(r.item_name));
+const summary = (r: Row): MarketSummary => ({ stableId: String(r.stable_id), dataset: String(r.dataset) as Dataset, itemName: String(r.item_name), effectName: r.effect_name == null ? null : String(r.effect_name), quality: r.quality == null ? null : String(r.quality), craftable: r.craftable == null ? null : Boolean(r.craftable), imageUrl: image(r), ...currentPrice(r) });
 const point = (r: Row): HistoryPoint => ({ collectedAt: String(r.collected_at), priceKeys: num(r.price_keys), priceRef: num(r.price_ref), keyPriceRef: r.key_price_ref == null ? null : num(r.key_price_ref), sourceUpdatedAt: r.source_updated_at == null ? null : String(r.source_updated_at), qualityFlags: r.quality_flags == null ? null : String(r.quality_flags) });
 
 let local: Database.Database | undefined;
@@ -71,7 +73,7 @@ export async function searchMarkets(dataset: string, options: SearchOptions = {}
   const pages = Math.max(Math.ceil(total / limit), 1);
   const page = Math.min(Math.max(Math.trunc(options.page ?? 1) || 1, 1), pages);
   const rows = await queryRows(
-    `SELECT m.stable_id,m.dataset,m.item_name,m.effect_name,m.quality,m.craftable,s.collected_at,o.price_keys,o.price_ref
+    `SELECT m.stable_id,m.dataset,m.defindex,m.item_name,m.effect_name,m.quality,m.craftable,s.collected_at,o.price_keys,o.price_ref
      ${from} ORDER BY ${orderings[sort]} LIMIT ? OFFSET ?`,
     [...params, limit, (page - 1) * limit],
   );
@@ -89,8 +91,62 @@ export async function marketVariants(dataset: Dataset): Promise<string[]> {
   return rows.map(row => String(row.variant));
 }
 
+const MOVER_DAYS = 30;
+const MOVER_COUNT = 6;
+// Cheaper items swing wildly in percentage terms, so they are left out of the lists.
+const moverFloor: Record<Dataset, number> = { unusual: 5, community: 1 };
+const moverCache = new Map<string, Promise<Movers>>();
+
+async function findMovers(dataset: Dataset, latest: number): Promise<Movers> {
+  const cutoff = new Date(latest - MOVER_DAYS * 86_400_000).toISOString().slice(0, 19);
+  // The hosted database stores only changes, so the price on the cutoff date is the
+  // last one recorded before it. Local SQLite has every market in every snapshot.
+  const before = process.env.DATABASE_URL
+    ? `SELECT DISTINCT ON (p.market_id) p.market_id,p.price_keys AS prior_keys
+       FROM price_observations p JOIN snapshots ps ON ps.snapshot_id=p.snapshot_id
+       WHERE ps.dataset=? AND ps.collected_at<=?
+       ORDER BY p.market_id,ps.collected_at DESC`
+    : `SELECT market_id,price_keys AS prior_keys FROM price_observations
+       WHERE snapshot_id=(SELECT snapshot_id FROM snapshots WHERE dataset=? AND collected_at<=?
+                          ORDER BY collected_at DESC LIMIT 1)`;
+  const rows = await queryRows(
+    `WITH before AS (${before}), priced AS (
+       SELECT m.stable_id,m.dataset,m.defindex,m.item_name,m.effect_name,m.quality,m.craftable,
+              s.collected_at,o.price_keys,o.price_ref,b.prior_keys
+       FROM markets m JOIN before b ON b.market_id=m.market_id
+       ${currentPriceJoin("JOIN")} WHERE m.dataset=?
+     ), ranked AS (
+       SELECT priced.*, ROW_NUMBER() OVER (
+         PARTITION BY CASE WHEN price_keys>prior_keys THEN 1 ELSE 0 END
+         ORDER BY CASE WHEN price_keys>prior_keys THEN -price_keys/prior_keys ELSE price_keys/prior_keys END, stable_id
+       ) AS place
+       FROM priced WHERE prior_keys>=? AND ABS(price_keys-prior_keys)>=0.005
+     )
+     SELECT * FROM ranked WHERE place<=? ORDER BY place`,
+    [dataset, cutoff, dataset, moverFloor[dataset], MOVER_COUNT],
+  );
+  const movers: Mover[] = rows.map(row => ({ ...summary(row), priorKeys: num(row.prior_keys) }));
+  return {
+    rising: movers.filter(mover => mover.priceKeys > mover.priorKeys),
+    falling: movers.filter(mover => mover.priceKeys < mover.priorKeys),
+    days: MOVER_DAYS,
+  };
+}
+
+/** Largest 30-day changes. The result is kept until a newer snapshot arrives. */
+export function priceMovers(dataset: Dataset, latest: number): Promise<Movers> {
+  const key = `${dataset}:${latest}`;
+  let cached = moverCache.get(key);
+  if (!cached) {
+    cached = findMovers(dataset, latest);
+    moverCache.set(key, cached);
+    cached.catch(() => moverCache.delete(key));
+  }
+  return cached;
+}
+
 export async function marketDetail(id: string): Promise<MarketDetail|null> {
-  const marketSql = `SELECT m.stable_id,m.dataset,m.item_name,m.effect_name,m.quality,m.craftable,m.first_seen_at,m.last_seen_at,
+  const marketSql = `SELECT m.stable_id,m.dataset,m.defindex,m.item_name,m.effect_name,m.quality,m.craftable,m.first_seen_at,m.last_seen_at,
     s.collected_at,o.price_keys,o.price_ref
     FROM markets m ${currentPriceJoin("LEFT JOIN")} WHERE m.stable_id=$id`;
   const historySql="SELECT s.collected_at,o.price_keys,o.price_ref,o.key_price_ref,o.source_updated_at,o.quality_flags FROM markets m JOIN price_observations o USING(market_id) JOIN snapshots s USING(snapshot_id) WHERE m.stable_id=$id ORDER BY s.collected_at";
@@ -98,7 +154,7 @@ export async function marketDetail(id: string): Promise<MarketDetail|null> {
   if(process.env.DATABASE_URL){ const [a,b]=await Promise.all([pg().unsafe(marketSql.replace("$id","$1"),[id]),pg().unsafe(historySql.replace("$id","$1"),[id])]); market=a[0] as Row|undefined; history=b as Row[]; }
   else { market=sqlite().prepare(marketSql.replace("$id","?")).get(id) as Row|undefined; history=sqlite().prepare(historySql.replace("$id","?")).all(id) as Row[]; }
   if(!market) return null;
-  return { stableId:String(market.stable_id),dataset:String(market.dataset) as Dataset,itemName:String(market.item_name),effectName:market.effect_name==null?null:String(market.effect_name),quality:market.quality==null?null:String(market.quality),craftable:market.craftable==null?null:Boolean(market.craftable),firstSeenAt:String(market.first_seen_at),lastSeenAt:String(market.last_seen_at),currentPrice:market.collected_at==null?null:currentPrice(market),history:history.map(point) };
+  return { stableId:String(market.stable_id),dataset:String(market.dataset) as Dataset,itemName:String(market.item_name),effectName:market.effect_name==null?null:String(market.effect_name),quality:market.quality==null?null:String(market.quality),craftable:market.craftable==null?null:Boolean(market.craftable),firstSeenAt:String(market.first_seen_at),lastSeenAt:String(market.last_seen_at),currentPrice:market.collected_at==null?null:currentPrice(market),history:history.map(point),imageUrl:image(market) };
 }
 
 export async function watchlistQuotes(ids: string[]): Promise<WatchlistQuote[]> {
@@ -107,7 +163,7 @@ export async function watchlistQuotes(ids: string[]): Promise<WatchlistQuote[]> 
   const placeholders = ids.map((_, index) => usePostgres ? `$${index + 1}` : "?").join(",");
   const sql = `
     WITH selected AS (
-      SELECT market_id,stable_id,dataset,item_name,effect_name,quality,craftable
+      SELECT market_id,stable_id,dataset,defindex,item_name,effect_name,quality,craftable
       FROM markets WHERE stable_id IN (${placeholders})
     ), observations AS (
       SELECT p.market_id,s.collected_at,p.price_keys,p.price_ref,
@@ -121,7 +177,7 @@ export async function watchlistQuotes(ids: string[]): Promise<WatchlistQuote[]> 
       WHERE prior_keys IS NOT NULL AND (price_keys <> prior_keys OR price_ref <> prior_ref)
       GROUP BY market_id
     )
-    SELECT m.stable_id,m.item_name,m.effect_name,m.quality,m.craftable,
+    SELECT m.stable_id,m.defindex,m.item_name,m.effect_name,m.quality,m.craftable,
            s.collected_at,o.price_keys,o.price_ref,c.last_changed_at
     FROM selected m ${currentPriceJoin("LEFT JOIN")}
     LEFT JOIN changes c ON c.market_id=m.market_id`;
@@ -133,6 +189,7 @@ export async function watchlistQuotes(ids: string[]): Promise<WatchlistQuote[]> 
     quality: row.quality == null ? null : String(row.quality),
     craftable: row.craftable == null ? null : Boolean(row.craftable),
     currentPrice: row.collected_at == null ? null : currentPrice(row),
+    imageUrl: image(row),
     lastChangedAt: row.last_changed_at == null ? null : String(row.last_changed_at),
   }));
 }
