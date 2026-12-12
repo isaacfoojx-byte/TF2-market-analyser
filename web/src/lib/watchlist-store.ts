@@ -62,7 +62,7 @@ function subscribe(listener: () => void) {
 }
 
 export function useWatchlist() {
-  return useSyncExternalStore(subscribe, read, () => empty);
+  return useSyncExternalStore<SavedMarket[] | null>(subscribe, read, () => null);
 }
 
 export function toggleSavedMarket(stableId: string): string | null {
