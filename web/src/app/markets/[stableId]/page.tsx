@@ -3,6 +3,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 
 import { PriceChart } from "@/components/price-chart";
+import { SaveMarket } from "@/components/save-market";
 import { marketDetail } from "@/lib/market-repository";
 import { formatSnapshotDate } from "@/lib/snapshot-date";
 
@@ -34,6 +35,7 @@ export default async function MarketPage({ params }: Props) {
           <div className="tags"><span>{market.dataset}</span><span>{market.effectName ?? market.quality}</span></div>
           <h1>{market.itemName}</h1>
           <p className="id">{market.stableId}</p>
+          <SaveMarket stableId={market.stableId} />
         </div>
         <aside className="current">
           <small>Latest guide price</small>

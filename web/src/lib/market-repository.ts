@@ -1,7 +1,7 @@
 import Database from "better-sqlite3";
 import path from "node:path";
 import postgres, { Sql } from "postgres";
-import type { CurrentPrice, Dataset, HistoryPoint, MarketDetail, MarketSummary } from "@/lib/types";
+import type { CurrentPrice, Dataset, HistoryPoint, MarketDetail, MarketSummary, WatchlistQuote } from "@/lib/types";
 
 type Row = Record<string, unknown>;
 const datasets = new Set<Dataset>(["unusual", "community"]);
@@ -52,4 +52,40 @@ export async function marketDetail(id: string): Promise<MarketDetail|null> {
   else { market=sqlite().prepare(marketSql.replace("$id","?")).get(id) as Row|undefined; history=sqlite().prepare(historySql.replace("$id","?")).all(id) as Row[]; }
   if(!market) return null;
   return { stableId:String(market.stable_id),dataset:String(market.dataset) as Dataset,itemName:String(market.item_name),effectName:market.effect_name==null?null:String(market.effect_name),quality:market.quality==null?null:String(market.quality),craftable:market.craftable==null?null:Boolean(market.craftable),firstSeenAt:String(market.first_seen_at),lastSeenAt:String(market.last_seen_at),currentPrice:market.collected_at==null?null:currentPrice(market),history:history.map(point) };
+}
+
+export async function watchlistQuotes(ids: string[]): Promise<WatchlistQuote[]> {
+  if (!ids.length) return [];
+  const usePostgres = Boolean(process.env.DATABASE_URL);
+  const placeholders = ids.map((_, index) => usePostgres ? `$${index + 1}` : "?").join(",");
+  const sql = `
+    WITH selected AS (
+      SELECT market_id,stable_id,dataset,item_name,effect_name,quality,craftable
+      FROM markets WHERE stable_id IN (${placeholders})
+    ), observations AS (
+      SELECT p.market_id,s.collected_at,p.price_keys,p.price_ref,
+             LAG(p.price_keys) OVER history AS prior_keys,
+             LAG(p.price_ref) OVER history AS prior_ref
+      FROM selected m JOIN price_observations p USING (market_id)
+      JOIN snapshots s USING (snapshot_id)
+      WINDOW history AS (PARTITION BY p.market_id ORDER BY s.collected_at)
+    ), changes AS (
+      SELECT market_id,MAX(collected_at) AS last_changed_at FROM observations
+      WHERE prior_keys IS NOT NULL AND (price_keys <> prior_keys OR price_ref <> prior_ref)
+      GROUP BY market_id
+    )
+    SELECT m.stable_id,m.item_name,m.effect_name,m.quality,m.craftable,
+           s.collected_at,o.price_keys,o.price_ref,c.last_changed_at
+    FROM selected m ${currentPriceJoin("LEFT JOIN")}
+    LEFT JOIN changes c ON c.market_id=m.market_id`;
+  const rows = usePostgres ? await pg().unsafe(sql, ids) as Row[] : sqlite().prepare(sql).all(...ids) as Row[];
+  return rows.map(row => ({
+    stableId: String(row.stable_id),
+    itemName: String(row.item_name),
+    effectName: row.effect_name == null ? null : String(row.effect_name),
+    quality: row.quality == null ? null : String(row.quality),
+    craftable: row.craftable == null ? null : Boolean(row.craftable),
+    currentPrice: row.collected_at == null ? null : currentPrice(row),
+    lastChangedAt: row.last_changed_at == null ? null : String(row.last_changed_at),
+  }));
 }

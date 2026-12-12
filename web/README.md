@@ -24,6 +24,8 @@ The default local database is `../database/market_v2.db`. Override it with
 - `/markets/[stableId]` shows one market's recorded price history.
 - `/api/markets?dataset=unusual&q=hat&limit=30` returns catalog results.
 - `/api/markets/[stableId]/history` returns metadata and observations.
+- `/watchlist` saves markets and at-or-below price targets in the current browser.
+  Targets are evaluated against the displayed price in keys when the watchlist loads or refreshes.
 
 When `DATABASE_URL` is set, the server uses pooled PostgreSQL instead of local
 SQLite. Keep that variable server-side; do not prefix it with `NEXT_PUBLIC_`.
@@ -56,3 +58,9 @@ the latest catalog fast while preserving the meaningful price-history points.
 The migration refuses a non-empty target, copies all normalized tables in one
 transaction, updates identity sequences, and verifies every row count before it
 commits.
+
+## Browser smoke tests
+
+The GitHub `web` CI job builds the app and runs `pnpm test:smoke` against a
+disposable PostgreSQL instance loaded with `tests/markets.sql`. It covers search,
+current snapshot dates, elapsed-time chart positions, and saving price targets.
