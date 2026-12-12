@@ -35,3 +35,59 @@ jobs:
 
       - name: Run unit tests
         run: python -m unittest discover -s tests -v
+
+  web:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: web
+    env:
+      DATABASE_URL: postgresql://postgres:fixture-only@127.0.0.1:5432/postgres
+      NEXT_TELEMETRY_DISABLED: '1'
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: fixture-only
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready --health-interval 5s
+          --health-timeout 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: |
+            database
+            web
+      - uses: pnpm/action-setup@v4
+        with:
+          package_json_file: web/package.json
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: pnpm
+          cache-dependency-path: web/pnpm-lock.yaml
+      - name: Seed an isolated PostgreSQL service over TLS
+        env:
+          POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
+        run: |
+          cert_dir=$(mktemp -d)
+          openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj /CN=localhost \
+            -keyout "$cert_dir/server.key" -out "$cert_dir/server.crt"
+          docker cp "$cert_dir/server.key" "$POSTGRES_CONTAINER:/tmp/server.key"
+          docker cp "$cert_dir/server.crt" "$POSTGRES_CONTAINER:/tmp/server.crt"
+          docker exec "$POSTGRES_CONTAINER" sh -eu -c '
+            install -o postgres -g postgres -m 600 /tmp/server.key "$PGDATA/server.key"
+            install -o postgres -g postgres -m 644 /tmp/server.crt "$PGDATA/server.crt"
+            psql -U postgres -v ON_ERROR_STOP=1 -c "ALTER SYSTEM SET ssl = on;"
+            psql -U postgres -v ON_ERROR_STOP=1 -c "SELECT pg_reload_conf();"
+          '
+          docker exec -i "$POSTGRES_CONTAINER" psql -U postgres -v ON_ERROR_STOP=1 < ../database/postgres_schema.sql
+          docker exec -i "$POSTGRES_CONTAINER" psql -U postgres -v ON_ERROR_STOP=1 < tests/markets.sql
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm lint
+      - run: pnpm build
+      - run: pnpm exec playwright install --with-deps chromium
+      - run: pnpm test:smoke

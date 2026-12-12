@@ -4,9 +4,11 @@ on:
   schedule:
     - cron: '31 23 * * *'
   workflow_dispatch:
-  push:
-    branches: [codex/tfanalytics-checks-watchlist]
-    paths: [.github/workflows/snapshot-integrity.yml, database/check_snapshot_publication.py]
+    inputs:
+      audit_community:
+        description: Reconcile the full community archive before checking current snapshots
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -24,7 +26,7 @@ jobs:
           python-version: '3.12'
       - run: python -m pip install 'psycopg[binary]==3.3.5' 'pandas==2.3.3'
       - name: Reconcile the community archive
-        if: github.event_name == 'push'
+        if: inputs.audit_community
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
         run: python -m database.check_snapshot_publication --audit-community
