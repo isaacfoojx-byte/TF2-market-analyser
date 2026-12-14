@@ -76,23 +76,16 @@ test("search matches words across item and effect in any order", async ({ page }
   await expect(page.getByText(/No markets matched/)).toBeVisible();
 });
 
-test("the homepage ranks price increases and shows only the biggest variant per item", async ({ page }) => {
-  await page.goto("/");
-  const movers = page.getByRole("region", { name: "Biggest price increases" });
-  const captain = movers.getByRole("link", { name: /Team Captain/ });
-  await expect(captain).toHaveCount(1);
-  await expect(captain).toContainText("Burning Flames");
-  await expect(captain).toContainText("+30 keys");
-  await expect(movers.getByRole("link", { name: /Tossle Cap/ })).toContainText("+10 keys");
-  await expect(movers.getByRole("link", { name: /Fixture Hat/ })).toHaveCount(0);
-  const feeds = movers.getByRole("navigation", { name: "Price increase feeds" });
-  await feeds.getByRole("link", { name: "Community" }).click();
-  await expect(feeds.getByRole("link", { name: "Community" })).toHaveAttribute("aria-current", "page");
-  await expect(movers.getByText("No comparable price increases in the latest snapshot.")).toBeVisible();
-  await feeds.getByRole("link", { name: "Unusual" }).click();
-  await movers.getByRole("link", { name: "Browse all markets" }).click();
-  await expect(page.getByRole("heading", { name: "Unusual markets" })).toBeVisible();
-  await expect(page.getByRole("navigation", { name: "Result pages" })).toBeVisible();
+test("the homepage shows highlights and opens the catalog only on request", async ({ page }) => {
+  for (const [dataset, heading] of [["unusual", "All Unusual markets"], ["community", "All community prices"]]) {
+    await page.goto(`/?dataset=${dataset}`);
+    await expect(page.getByRole("region", { name: "Biggest price changes" })).toBeVisible();
+    await expect(page.locator("#results")).toHaveCount(0);
+    await expect(page.getByRole("navigation", { name: "Result pages" })).toHaveCount(0);
+    await page.getByRole("link", { name: "Browse all markets" }).click();
+    await expect(page.getByRole("heading", { name: heading })).toBeVisible();
+    await expect(page.locator("#results .row").first()).toBeVisible();
+  }
 });
 
 test("a result on page two opens the exact market with its current quote and history", async ({ page, request }) => {
@@ -101,7 +94,7 @@ test("a result on page two opens the exact market with its current quote and his
   await page.getByRole("button", { name: "Search", exact: true }).click();
   const result = page.getByRole("link", { name: /Team Captain Blizzardy Storm/ });
   await expect(result).toHaveCount(0);
-  await page.getByRole("link", { name: "Next →" }).click();
+  await page.getByRole("link", { name: "Next", exact: true }).click();
   await expect(page.getByText("Page 2 of 2")).toBeVisible();
   await expect(result).toContainText(unusual.price);
   await expect(result.locator("time")).toHaveAttribute("datetime", unusual.snapshot);

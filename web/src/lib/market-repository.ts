@@ -91,9 +91,8 @@ export async function marketVariants(dataset: Dataset): Promise<string[]> {
   return rows.map(row => String(row.variant));
 }
 
-<<<<<<< Updated upstream
 const MOVER_DAYS = 30;
-const MOVER_COUNT = 6;
+const MOVER_COUNT = 3;
 // Cheaper items swing wildly in percentage terms, so they are left out of the lists.
 const moverFloor: Record<Dataset, number> = { unusual: 5, community: 1 };
 const moverCache = new Map<string, Promise<Movers>>();
@@ -116,12 +115,18 @@ async function findMovers(dataset: Dataset, latest: number): Promise<Movers> {
               s.collected_at,o.price_keys,o.price_ref,b.prior_keys
        FROM markets m JOIN before b ON b.market_id=m.market_id
        ${currentPriceJoin("JOIN")} WHERE m.dataset=?
-     ), ranked AS (
+     ), unique_items AS (
        SELECT priced.*, ROW_NUMBER() OVER (
+         PARTITION BY COALESCE(CAST(defindex AS TEXT),LOWER(item_name))
+         ORDER BY ABS(price_keys/prior_keys - 1) DESC, stable_id
+       ) AS item_place
+       FROM priced WHERE prior_keys>=? AND ABS(price_keys-prior_keys)>=0.005
+     ), ranked AS (
+       SELECT unique_items.*, ROW_NUMBER() OVER (
          PARTITION BY CASE WHEN price_keys>prior_keys THEN 1 ELSE 0 END
          ORDER BY CASE WHEN price_keys>prior_keys THEN -price_keys/prior_keys ELSE price_keys/prior_keys END, stable_id
        ) AS place
-       FROM priced WHERE prior_keys>=? AND ABS(price_keys-prior_keys)>=0.005
+       FROM unique_items WHERE item_place=1
      )
      SELECT * FROM ranked WHERE place<=? ORDER BY place`,
     [dataset, cutoff, dataset, moverFloor[dataset], MOVER_COUNT],
@@ -144,39 +149,6 @@ export function priceMovers(dataset: Dataset, latest: number): Promise<Movers> {
     cached.catch(() => moverCache.delete(key));
   }
   return cached;
-=======
-export async function biggestPriceIncreases(dataset: Dataset) {
-  // A current-snapshot observation narrows the query to new or changed quotes
-  // in PostgreSQL, where unchanged observations are compacted out of history.
-  const rows = await queryRows(
-    `WITH increases AS (
-       SELECT m.stable_id,m.dataset,m.item_name,m.effect_name,m.quality,m.craftable,
-              s.collected_at,o.price_keys,o.price_ref,prior.price_keys AS previous_keys,
-              previous.collected_at AS previous_at,o.price_keys-prior.price_keys AS increase_keys,
-              COALESCE(CAST(m.defindex AS TEXT),LOWER(m.item_name)) AS item_group
-       FROM markets m ${currentPriceJoin("JOIN")}
-       JOIN price_observations today ON today.market_id=m.market_id AND today.snapshot_id=s.snapshot_id
-       JOIN price_observations prior ON prior.market_id=m.market_id AND prior.snapshot_id=(
-         SELECT h.snapshot_id FROM price_observations h JOIN snapshots hs USING(snapshot_id)
-         WHERE h.market_id=m.market_id AND hs.collected_at<s.collected_at
-         ORDER BY hs.collected_at DESC LIMIT 1
-       )
-       JOIN snapshots previous ON previous.snapshot_id=prior.snapshot_id
-       WHERE m.dataset=? AND o.price_keys-prior.price_keys>=0.005
-     ), ranked AS (
-       SELECT *,ROW_NUMBER() OVER (PARTITION BY item_group ORDER BY increase_keys DESC,stable_id) AS item_rank
-       FROM increases
-     )
-     SELECT * FROM ranked WHERE item_rank=1 ORDER BY increase_keys DESC,item_name,stable_id LIMIT 8`,
-    [dataset],
-  );
-  return rows.map(row => ({
-    ...summary(row),
-    previousKeys: num(row.previous_keys),
-    previousAt: String(row.previous_at),
-    increaseKeys: num(row.increase_keys),
-  }));
->>>>>>> Stashed changes
 }
 
 export async function marketDetail(id: string): Promise<MarketDetail|null> {
