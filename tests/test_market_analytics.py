@@ -57,6 +57,14 @@ class ListingTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "requested TF2 SKU"):
             listing_summary(self.payload([]), "Unrelated Hat", 60, self.now)
 
+    def test_craftable_snapshot_excludes_the_other_variant(self):
+        wrong_variant = {"id": "a", "intent": "sell", "currencies": {"keys": 1},
+                         "item": {"flag_cannot_craft": True}}
+        craftable = {"id": "b", "intent": "sell", "currencies": {"keys": 2}, "item": {}}
+        book = listing_summary(self.payload([wrong_variant, craftable]), self.sku, 60, self.now, craftable=True)
+        self.assertEqual(book["sell_count"], 1)
+        self.assertEqual(book["best_ask_keys"], Decimal("2"))
+
     @patch("integrations.classifieds.requests.get")
     def test_rate_limit_and_connection_errors_do_not_expose_the_token(self, get: Mock):
         get.return_value.status_code = 429

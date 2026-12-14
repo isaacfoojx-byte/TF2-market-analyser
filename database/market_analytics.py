@@ -88,9 +88,11 @@ def capture_listings(conn, stable_id: str, token: str) -> dict:
         quality = 6
     else:
         raise ValueError("Classifieds pilot supports named Unusual effects and Unique community items")
+    if not market["craftable"]:
+        sku = f"Non-Craftable {sku}"
     payload = fetch_snapshot(token, sku, quality=quality, craftable=market["craftable"])
     captured = datetime.now(timezone.utc)
-    summary = listing_summary(payload, sku, market["key_price_ref"], captured)
+    summary = listing_summary(payload, sku, market["key_price_ref"], captured, craftable=market["craftable"])
     row = {
         **summary, "market_id": market["market_id"], "guide_snapshot_id": market["snapshot_id"],
         "guide_keys": market["price_keys"], "key_price_ref": market["key_price_ref"],
@@ -124,7 +126,10 @@ def main() -> None:
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("init-listings")
     for name in ("guide", "capture-listings", "listings"):
-        commands.add_parser(name).add_argument("stable_id")
+        command = commands.add_parser(name)
+        command.add_argument("stable_id")
+        if name == "listings":
+            command.add_argument("--limit", type=int, choices=range(1, 31), default=30, metavar="1-30")
     args = parser.parse_args()
     database_url = os.environ.get("DATABASE_URL")
     if not database_url:
@@ -146,7 +151,7 @@ def main() -> None:
         elif args.command == "capture-listings":
             output = capture_listings(conn, args.stable_id, token)
         else:
-            output = read_listings(conn, args.stable_id, 30)
+            output = read_listings(conn, args.stable_id, args.limit)
     print(json.dumps(output, default=json_value, allow_nan=False))
 
 

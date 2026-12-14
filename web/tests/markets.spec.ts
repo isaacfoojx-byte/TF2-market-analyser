@@ -58,6 +58,21 @@ test("item pages display the Unusual guide estimate and both trust scores", asyn
   await expect(trust).toContainText("1 day old");
 });
 
+test("pilot item pages show the newest listing snapshot and gap from its guide quote", async ({ page }) => {
+  const cases = [
+    { market: unusual, bid: "150 keys", ask: "160 keys", gap: "6 keys below" },
+    { market: community, bid: "0.42 keys", ask: "0.48 keys", gap: "0.01 keys above" },
+  ];
+  for (const { market, bid, ask, gap } of cases) {
+    await openMarket(page, market);
+    const listings = page.getByRole("region", { name: "backpack.tf listings" });
+    await expect(listings.getByRole("article", { name: "Best buy order" })).toContainText(bid);
+    await expect(listings.getByRole("article", { name: "Lowest asking price" })).toContainText(ask);
+    await expect(listings.getByRole("article", { name: "Guide-price gap" })).toContainText(gap);
+    await expect(listings.locator("p time")).toHaveAttribute("datetime", "2026-12-11T19:00:00.000Z");
+  }
+});
+
 for (const market of [unusual, community]) {
   test(`${market.name} ${market.variant} has a current quote and step history`, async ({ page }) => {
     await openMarket(page, market);

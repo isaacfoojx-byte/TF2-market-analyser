@@ -1,0 +1,65 @@
+name: Capture backpack.tf classifieds
+
+on:
+  schedule:
+    - cron: '29 2 * * *'
+  workflow_dispatch:
+    inputs:
+      initialize_only:
+        description: Create the PostgreSQL table without requesting listings
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: backpack-classifieds
+  cancel-in-progress: false
+
+jobs:
+  capture:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - name: Check classifieds token
+        id: token
+        env:
+          LISTINGS_TOKEN: ${{ secrets.BACKPACK_TF_LISTINGS_TOKEN }}
+          EVENT_NAME: ${{ github.event_name }}
+          INITIALIZE_ONLY: ${{ inputs.initialize_only }}
+        run: |
+          if [[ "$INITIALIZE_ONLY" == 'true' || -n "$LISTINGS_TOKEN" ]]; then
+            echo 'ready=true' >> "$GITHUB_OUTPUT"
+          elif [[ "$EVENT_NAME" == 'workflow_dispatch' ]]; then
+            echo '::error::Add the BACKPACK_TF_LISTINGS_TOKEN repository secret before running the capture.'
+            exit 1
+          else
+            echo '::notice::Classifieds capture is waiting for the BACKPACK_TF_LISTINGS_TOKEN repository secret.'
+          fi
+      - uses: actions/checkout@v4
+        if: steps.token.outputs.ready == 'true'
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        if: steps.token.outputs.ready == 'true'
+        with:
+          python-version: '3.12'
+      - name: Install capture dependencies
+        if: steps.token.outputs.ready == 'true'
+        run: python -m pip install 'psycopg[binary]==3.3.5' 'requests==2.34.2' 'pandas==2.3.3'
+      - name: Initialize PostgreSQL storage
+        if: steps.token.outputs.ready == 'true'
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+        run: python -m database.market_analytics init-listings
+      - name: Capture and publish the two pilot markets
+        if: steps.token.outputs.ready == 'true' && !inputs.initialize_only
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          BACKPACK_TF_LISTINGS_TOKEN: ${{ secrets.BACKPACK_TF_LISTINGS_TOKEN }}
+        run: |
+          while IFS= read -r market; do
+            python -m database.market_analytics capture-listings "$market"
+            python -m database.market_analytics listings "$market" --limit 1
+          done < <(jq -r '.[]' web/src/lib/listing-pilot.json)

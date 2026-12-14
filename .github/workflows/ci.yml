@@ -85,6 +85,7 @@ jobs:
             psql -U postgres -v ON_ERROR_STOP=1 -c "SELECT pg_reload_conf();"
           '
           docker exec -i "$POSTGRES_CONTAINER" psql -U postgres -v ON_ERROR_STOP=1 < ../database/postgres_schema.sql
+          docker exec -i "$POSTGRES_CONTAINER" psql -U postgres -v ON_ERROR_STOP=1 < ../database/listing_snapshots.sql
           docker exec -i "$POSTGRES_CONTAINER" psql -U postgres -v ON_ERROR_STOP=1 < tests/markets.sql
       - run: pnpm install --frozen-lockfile
       - run: pnpm lint

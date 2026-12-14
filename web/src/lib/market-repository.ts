@@ -48,6 +48,28 @@ async function queryRows(sql: string, params: unknown[]): Promise<Row[]> {
   return await pg().unsafe(sql.replace(/\?/g, () => `$${++position}`), params as string[]) as Row[];
 }
 
+export async function latestListingSnapshot(stableId: string) {
+  if (!process.env.DATABASE_URL) return null;
+  const [row] = await queryRows(
+    `SELECT l.observed_at,l.best_bid_keys,l.best_ask_keys,l.guide_keys,s.collected_at AS guide_snapshot_at
+     FROM markets m JOIN listing_snapshots l USING (market_id) JOIN snapshots s ON s.snapshot_id=l.guide_snapshot_id
+     WHERE m.stable_id=? ORDER BY l.observed_at DESC LIMIT 1`, [stableId],
+  );
+  if (!row) return null;
+  const observedAt = new Date(String(row.observed_at));
+  const ask = row.best_ask_keys == null ? null : num(row.best_ask_keys);
+  const guide = num(row.guide_keys);
+  return {
+    observedAt: observedAt.toISOString(),
+    stale: observedAt.getTime() < Date.now() - freshness.maxAgeHours * 3_600_000,
+    bestBid: row.best_bid_keys == null ? null : num(row.best_bid_keys),
+    bestAsk: ask,
+    guideKeys: guide,
+    guideSnapshotAt: String(row.guide_snapshot_at),
+    guideGap: ask === null ? null : ask - guide,
+  };
+}
+
 async function loadGuideSnapshot(dataset: Dataset, collectedAt: string) {
   const rows = await queryRows(
     `SELECT m.stable_id,m.defindex,m.effect_id,m.item_name,m.quality,o.price_keys,o.source_updated_at
