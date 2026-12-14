@@ -65,7 +65,9 @@ export default async function Home({ searchParams }: { searchParams: Promise<Par
           <label>Sort by<select key={sort} name="sort" defaultValue={sort}><option value="name">Name, A to Z</option><option value="price-desc">Price, high to low</option><option value="price-asc">Price, low to high</option></select></label>
         </div>
       </form>
-      {!showResults && <Link className="secondary-button browse-markets" href={`/?dataset=${dataset}&browse=1#results`}>Browse all markets</Link>}
+      {showResults
+        ? <Link className="secondary-button browse-markets" href={dataset === "unusual" ? "/" : "/?dataset=community"}>← Back to price highlights</Link>
+        : <Link className="secondary-button browse-markets" href={`/?dataset=${dataset}&browse=1#results`}>Browse all markets</Link>}
 
       {!showResults && latest !== undefined && Number.isFinite(latest) && (
         <section className="movers" aria-labelledby="movers-title">

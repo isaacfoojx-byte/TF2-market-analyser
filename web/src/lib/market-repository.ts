@@ -3,6 +3,7 @@ import path from "node:path";
 import postgres, { Sql } from "postgres";
 import { itemImage } from "@/lib/item-images";
 import { snapshotTime } from "@/lib/snapshot-date";
+import { guideEstimates, guideTrust } from "@/lib/guide-signals";
 import freshness from "@/lib/snapshot-freshness.json";
 import type { CurrentPrice, Dataset, HistoryPoint, MarketDetail, MarketPage, MarketSort, MarketSummary, Mover, Movers, SearchOptions, WatchlistQuote } from "@/lib/types";
 
@@ -45,6 +46,58 @@ async function queryRows(sql: string, params: unknown[]): Promise<Row[]> {
   if (!process.env.DATABASE_URL) return sqlite().prepare(sql).all(...params) as Row[];
   let position = 0;
   return await pg().unsafe(sql.replace(/\?/g, () => `$${++position}`), params as string[]) as Row[];
+}
+
+async function loadGuideSnapshot(dataset: Dataset, collectedAt: string) {
+  const rows = await queryRows(
+    `SELECT m.stable_id,m.defindex,m.effect_id,m.item_name,m.quality,o.price_keys,o.source_updated_at
+     FROM markets m ${currentPriceJoin("JOIN")} WHERE m.dataset=? AND s.collected_at=? ORDER BY m.stable_id`,
+    [dataset, collectedAt],
+  );
+  const estimates = dataset === "unusual" ? guideEstimates(rows.map(row => ({
+    stableId: String(row.stable_id), defindex: num(row.defindex), effectId: num(row.effect_id), priceKeys: num(row.price_keys),
+  }))) : null;
+  return { rows, estimates };
+}
+
+const guideSnapshots = new Map<Dataset, { collectedAt: string; data: ReturnType<typeof loadGuideSnapshot> }>();
+
+export async function marketGuideSignals(market: MarketDetail) {
+  if (!market.currentPrice) return null;
+  const { collectedAt } = market.currentPrice;
+  let cached = guideSnapshots.get(market.dataset);
+  if (!cached || cached.collectedAt !== collectedAt) {
+    const data = loadGuideSnapshot(market.dataset, collectedAt);
+    cached = { collectedAt, data };
+    guideSnapshots.set(market.dataset, cached);
+    data.then(result => {
+      if (!result.rows.length && guideSnapshots.get(market.dataset)?.data === data) guideSnapshots.delete(market.dataset);
+    }, () => {
+      if (guideSnapshots.get(market.dataset)?.data === data) guideSnapshots.delete(market.dataset);
+    });
+  }
+  const { rows, estimates } = await cached.data;
+  const target = rows.find(row => row.stable_id === market.stableId);
+  if (!target) return null;
+  const peers = new Map<unknown, string>();
+  const itemName = market.itemName.toLowerCase();
+  for (const row of rows) {
+    const name = String(row.item_name).toLowerCase();
+    const similar = market.dataset === "unusual"
+      ? row.effect_id === target.effect_id && row.defindex !== target.defindex
+      : row.quality === target.quality && name !== itemName;
+    if (!similar || row.source_updated_at == null) continue;
+    const key = market.dataset === "unusual" ? row.defindex : name;
+    const timestamp = String(row.source_updated_at);
+    if (timestamp > (peers.get(key) ?? "")) peers.set(key, timestamp);
+  }
+  const sourceUpdatedAt = target.source_updated_at == null ? null : String(target.source_updated_at);
+  const historyUpdates = market.history.filter(point => snapshotTime(point.collectedAt) <= snapshotTime(collectedAt))
+    .map(point => point.sourceUpdatedAt);
+  return {
+    estimate: estimates?.get(market.stableId) ?? null,
+    trust: guideTrust(sourceUpdatedAt, collectedAt, historyUpdates, [...peers.values()]),
+  };
 }
 
 export const PAGE_SIZE = 30;

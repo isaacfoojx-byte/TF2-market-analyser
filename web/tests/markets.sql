@@ -55,3 +55,23 @@ FROM generate_series(1, 30) AS samples(i);
 
 INSERT INTO current_prices (snapshot_id, market_id, price_keys, price_ref)
 SELECT 5, market_id, 10, 650 FROM markets WHERE market_id >= 100;
+
+-- Give the Unusual model peers for both the item and the effect.
+INSERT INTO markets (
+  market_id, stable_id, dataset, defindex, effect_id, item_name, effect_name,
+  first_seen_at, last_seen_at
+)
+SELECT 1000 + i, 'tf2:unusual:378:' || (200+i) || ':tradable:craftable', 'unusual',
+       378, 200+i, 'Team Captain', 'Model Effect ' || i, '2026-12-11T18:04:47Z', '2026-12-11T18:04:47Z'
+FROM generate_series(1, 12) AS samples(i)
+UNION ALL
+SELECT 1100 + i, 'tf2:unusual:' || (2000+i) || ':30:tradable:craftable', 'unusual',
+       2000+i, 30, 'Model Hat ' || i, 'Blizzardy Storm', '2026-12-11T18:04:47Z', '2026-12-11T18:04:47Z'
+FROM generate_series(1, 12) AS samples(i);
+
+INSERT INTO current_prices (snapshot_id, market_id, price_keys, price_ref, source_updated_at)
+SELECT 5, market_id, 100 + market_id % 20, 6500, '2026-12-09T12:00:00Z'
+FROM markets WHERE market_id >= 1000;
+
+UPDATE current_prices SET source_updated_at = '2026-12-08T12:00:00Z' WHERE market_id = 1;
+UPDATE current_prices SET source_updated_at = '2026-12-10T12:00:00Z' WHERE market_id = 2;

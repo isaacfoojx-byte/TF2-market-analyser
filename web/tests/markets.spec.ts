@@ -44,6 +44,20 @@ test("the homepage shows the latest published snapshot for both feeds", async ({
   await expect(status.locator("time").nth(1)).toHaveAttribute("datetime", community.snapshot);
 });
 
+test("item pages display the Unusual guide estimate and both trust scores", async ({ page }) => {
+  await openMarket(page, unusual);
+  const estimate = page.getByRole("article", { name: "Fair-value estimate" });
+  const trust = page.getByRole("article", { name: "Guide trust score" });
+  await expect(estimate.locator("strong")).toHaveText(/^[\d,.]+ keys$/);
+  await expect(estimate).toContainText(/other items with this effect/);
+  await expect(trust.locator("strong")).toHaveText(/\d+\/100 · Review/);
+  await expect(trust).toContainText("3 days old");
+  await openMarket(page, community);
+  await expect(estimate).toContainText("available for Unusuals only");
+  await expect(trust.locator("strong")).toHaveText("100/100 · Recent");
+  await expect(trust).toContainText("1 day old");
+});
+
 for (const market of [unusual, community]) {
   test(`${market.name} ${market.variant} has a current quote and step history`, async ({ page }) => {
     await openMarket(page, market);
@@ -85,6 +99,12 @@ test("the homepage shows highlights and opens the catalog only on request", asyn
     await page.getByRole("link", { name: "Browse all markets" }).click();
     await expect(page.getByRole("heading", { name: heading })).toBeVisible();
     await expect(page.locator("#results .row").first()).toBeVisible();
+    await page.getByRole("link", { name: "Back to price highlights" }).click();
+    const highlights = page.getByRole("region", { name: "Biggest price changes" });
+    await expect(highlights).toBeVisible();
+    await expect(highlights.getByRole("link", { name: dataset === "unusual" ? "Unusual" : "Community" }))
+      .toHaveAttribute("aria-current", "page");
+    await expect(page.locator("#results")).toHaveCount(0);
   }
 });
 
