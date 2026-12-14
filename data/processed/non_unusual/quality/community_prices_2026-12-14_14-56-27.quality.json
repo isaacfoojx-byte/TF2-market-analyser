@@ -1,0 +1,38 @@
+{
+  "cleaning_version": "2.0",
+  "schema": "community",
+  "raw_file": "community_prices_2026-12-14_14-56-27.csv",
+  "raw_sha256": "84d8aef1ac10f2e6acd7cfe21bc5a093d382de644a6c1666b6e2214cdd706826",
+  "processed_file": "community_prices_2026-12-14_14-56-27.csv",
+  "processed_sha256": "69d2179c7227cc2784283332812cf5fa970e5961c4fed2cc59fc5b17e2a43948",
+  "collection_timestamps": [
+    "2026-12-14T14:56:27+00:00"
+  ],
+  "key_rates_ref": [
+    65.38499999999999
+  ],
+  "input_rows": 5809,
+  "accepted_rows": 5809,
+  "rejected_rows": 0,
+  "rejection_counts": {},
+  "warning_counts": {
+    "name_based_identity": 5809
+  },
+  "missing_fields": {
+    "item_type": 5809,
+    "usd_price": 5809
+  },
+  "raw_price_status_counts": {
+    "priced": 5809
+  },
+  "comparison": {
+    "status": "compared",
+    "threshold_fraction": 0.5,
+    "previous_file": "community_prices_2026-12-13_13-54-53.csv",
+    "previous_sha256": "e0645c66707a77cb547f0f6a8ec5a88c2b91711de4be3f886b85aa28348e4085",
+    "appeared_market_ids": [],
+    "absent_market_ids": [],
+    "observed_but_rejected_market_ids": [],
+    "comparable_markets": 5809
+  }
+}
