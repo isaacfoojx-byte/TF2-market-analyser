@@ -1,0 +1,69 @@
+name: Unusual PostgreSQL history maintenance
+
+on:
+  push:
+    branches: [codex/unusual-postgres-backfill]
+    paths:
+      - .github/workflows/unusual-postgres-backfill.yml
+      - database/backfill_unusual_postgres.py
+      - tests/postgres_backfill_integration.py
+
+permissions:
+  contents: read
+
+concurrency:
+  group: repository-content-writes
+  cancel-in-progress: false
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: local-test
+        ports:
+          - 5432/tcp
+        options: >-
+          --health-cmd pg_isready --health-interval 5s
+          --health-timeout 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            database
+            processing
+            tests
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install 'psycopg[binary]==3.3.5' 'pandas==2.3.3'
+      - name: Test a historical gap, price reversal, and safe rerun
+        env:
+          BACKFILL_TEST_DATABASE_URL: postgresql://postgres:local-test@localhost:${{ job.services.postgres.ports['5432'] }}/postgres
+        run: python -m unittest discover -s tests -p postgres_backfill_integration.py -v
+
+  backfill:
+    needs: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install 'psycopg[binary]==3.3.5' 'pandas==2.3.3'
+      - name: Compare archived CSVs and PostgreSQL in a read-only transaction
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+        run: python -m database.backfill_unusual_postgres
+      - name: Backfill missing Unusual snapshots and verify after commit
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          PYTHONUNBUFFERED: '1'
+        run: python -m database.backfill_unusual_postgres --apply --max-changes 60000
