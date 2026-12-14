@@ -23,7 +23,9 @@ INSERT INTO markets (
   (1, 'tf2:unusual:378:30:tradable:craftable', 'unusual', 378, 30, 'Team Captain',
    'Blizzardy Storm', NULL, TRUE, '2026-07-21T00:59:16', '2026-12-11T18:04:47Z'),
   (2, 'tf2:community:3531a938508027d7e9e7c71765ba859a', 'community', NULL, NULL,
-   'Tour of Duty Ticket', NULL, 'Unique', TRUE, '2026-08-07T15:30:49', '2026-12-11T15:50:05');
+   'Tour of Duty Ticket', NULL, 'Unique', TRUE, '2026-08-07T15:30:49', '2026-12-11T15:50:05'),
+  (3, 'tf2:unusual:378:13:tradable:craftable', 'unusual', 378, 13, 'Team Captain',
+   'Burning Flames', NULL, TRUE, '2026-07-21T00:59:16', '2026-12-11T18:04:47Z');
 
 INSERT INTO price_observations (snapshot_id, market_id, price_keys, price_ref) VALUES
   (1, 1, 178.90077340793152, 10871.8),
@@ -33,8 +35,11 @@ INSERT INTO price_observations (snapshot_id, market_id, price_keys, price_ref) V
   (6, 2, 0.39444918210714003, 25.44),
   (7, 2, 0.4509333126791108, 29.11),
   (8, 2, 0.42899747648543246, 28.05),
-  (9, 2, 0.4664678443067983, 30.5);
+  (9, 2, 0.4664678443067983, 30.5),
+  (1, 3, 100, 6000),
+  (5, 3, 150, 9800);
 
 INSERT INTO current_prices (snapshot_id, market_id, price_keys, price_ref) VALUES
   (5, 1, 166.00000000000003, 10853.91),
-  (10, 2, 0.4664678443067983, 30.5);
+  (10, 2, 0.4664678443067983, 30.5),
+  (5, 3, 150, 9800);

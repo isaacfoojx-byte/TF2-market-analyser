@@ -61,6 +61,14 @@ for (const market of [unusual, community]) {
   });
 }
 
+test("the homepage lists the biggest price changes with item pictures", async ({ page }) => {
+  await page.goto("/");
+  const mover = page.getByRole("region", { name: "Biggest price changes" }).getByRole("link", { name: /Team Captain Burning Flames/ });
+  await expect(mover).toContainText("+50%");
+  await expect(mover).toContainText("was 100 keys");
+  await expect(mover.locator("img")).toHaveAttribute("src", /^https:\/\/media\.steampowered\.com\//);
+});
+
 test("search matches words across item and effect in any order", async ({ page }) => {
   await page.goto("/?q=storm+team+captain");
   await expect(page.getByRole("link", { name: /Team Captain Blizzardy Storm/ })).toBeVisible();
