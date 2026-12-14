@@ -41,5 +41,41 @@ INSERT INTO price_observations (snapshot_id, market_id, price_keys, price_ref) V
 
 INSERT INTO current_prices (snapshot_id, market_id, price_keys, price_ref) VALUES
   (5, 1, 166.00000000000003, 10853.91),
+<<<<<<< Updated upstream
   (10, 2, 0.4664678443067983, 30.5),
   (5, 3, 150, 9800);
+=======
+  (10, 2, 0.4664678443067983, 30.5);
+
+INSERT INTO markets (
+  market_id, stable_id, dataset, defindex, effect_id, item_name, effect_name,
+  first_seen_at, last_seen_at
+) VALUES
+  (3, 'tf2:unusual:378:13:tradable:craftable', 'unusual', 378, 13, 'Team Captain',
+   'Burning Flames', '2026-12-11T17:56:25Z', '2026-12-11T18:04:47Z'),
+  (4, 'tf2:unusual:281:13:tradable:craftable', 'unusual', 281, 13, 'Troublemaker''s Tossle Cap',
+   'Burning Flames', '2026-12-11T17:56:25Z', '2026-12-11T18:04:47Z'),
+  (5, 'tf2:unusual:378:14:tradable:craftable', 'unusual', 378, 14, 'Team Captain',
+   'Scorching Flames', '2026-12-11T17:56:25Z', '2026-12-11T18:04:47Z');
+
+INSERT INTO price_observations (snapshot_id, market_id, price_keys, price_ref) VALUES
+  (4, 3, 100, 6500), (5, 3, 130, 8450),
+  (4, 4, 40, 2600), (5, 4, 50, 3250),
+  (4, 5, 80, 5200), (5, 5, 100, 6500);
+
+INSERT INTO markets (
+  market_id, stable_id, dataset, defindex, effect_id, item_name, effect_name,
+  first_seen_at, last_seen_at
+)
+SELECT 100 + i, 'tf2:unusual:' || (1000+i) || ':30:tradable:craftable',
+       'unusual', 1000+i, 30, 'A Fixture Hat ' || i, 'Blizzardy Storm',
+       '2026-12-11T18:04:47Z', '2026-12-11T18:04:47Z'
+FROM generate_series(1, 30) AS samples(i);
+
+INSERT INTO current_prices (snapshot_id, market_id, price_keys, price_ref)
+SELECT 5, market_id, 10, 650 FROM markets WHERE market_id >= 100;
+
+INSERT INTO current_prices (snapshot_id, market_id, price_keys, price_ref)
+SELECT snapshot_id, market_id, price_keys, price_ref
+FROM price_observations WHERE snapshot_id=5 AND market_id BETWEEN 3 AND 5;
+>>>>>>> Stashed changes

@@ -76,6 +76,50 @@ test("search matches words across item and effect in any order", async ({ page }
   await expect(page.getByText(/No markets matched/)).toBeVisible();
 });
 
+test("the homepage ranks price increases and shows only the biggest variant per item", async ({ page }) => {
+  await page.goto("/");
+  const movers = page.getByRole("region", { name: "Biggest price increases" });
+  const captain = movers.getByRole("link", { name: /Team Captain/ });
+  await expect(captain).toHaveCount(1);
+  await expect(captain).toContainText("Burning Flames");
+  await expect(captain).toContainText("+30 keys");
+  await expect(movers.getByRole("link", { name: /Tossle Cap/ })).toContainText("+10 keys");
+  await expect(movers.getByRole("link", { name: /Fixture Hat/ })).toHaveCount(0);
+  const feeds = movers.getByRole("navigation", { name: "Price increase feeds" });
+  await feeds.getByRole("link", { name: "Community" }).click();
+  await expect(feeds.getByRole("link", { name: "Community" })).toHaveAttribute("aria-current", "page");
+  await expect(movers.getByText("No comparable price increases in the latest snapshot.")).toBeVisible();
+  await feeds.getByRole("link", { name: "Unusual" }).click();
+  await movers.getByRole("link", { name: "Browse all markets" }).click();
+  await expect(page.getByRole("heading", { name: "Unusual markets" })).toBeVisible();
+  await expect(page.getByRole("navigation", { name: "Result pages" })).toBeVisible();
+});
+
+test("a result on page two opens the exact market with its current quote and history", async ({ page, request }) => {
+  await page.goto("/");
+  await page.getByRole("textbox", { name: "Item or effect" }).fill("Blizzardy Storm");
+  await page.getByRole("button", { name: "Search", exact: true }).click();
+  const result = page.getByRole("link", { name: /Team Captain Blizzardy Storm/ });
+  await expect(result).toHaveCount(0);
+  await page.getByRole("link", { name: "Next →" }).click();
+  await expect(page.getByText("Page 2 of 2")).toBeVisible();
+  await expect(result).toContainText(unusual.price);
+  await expect(result.locator("time")).toHaveAttribute("datetime", unusual.snapshot);
+  await result.click();
+  const id = encodeURIComponent("tf2:unusual:378:30:tradable:craftable");
+  await expect(page).toHaveURL(new RegExp(`/markets/${id}$`));
+  const payload = await request.get(`/api/markets/${id}/history`);
+  expect(payload.ok()).toBeTruthy();
+  const { data } = await payload.json();
+  expect(data.currentPrice).toMatchObject({ collectedAt: unusual.snapshot, priceKeys: expect.closeTo(166) });
+  expect(data.history[0]).toMatchObject({ collectedAt: "2026-07-21T00:59:16", priceKeys: expect.closeTo(178.90) });
+  await expect(page.locator(".current")).toContainText(unusual.price);
+  const chart = page.getByRole("img", { name: /Price history from/ });
+  await expect(chart.locator("circle.mark")).toHaveCount(unusual.changes.length);
+  await expect(chart.locator("circle.mark title").first()).toContainText(unusual.changes[0]);
+  await expect(page.locator(".chart figcaption time").last()).toHaveAttribute("datetime", new Date(unusual.confirmed).toISOString());
+});
+
 test("the first enabled watchlist click saves on a fresh load with delayed scripts", async ({ page }) => {
   const scripts = Promise.withResolvers<void>();
   let heldRequests = 0;
