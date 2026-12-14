@@ -75,3 +75,14 @@ FROM markets WHERE market_id >= 1000;
 
 UPDATE current_prices SET source_updated_at = '2026-12-08T12:00:00Z' WHERE market_id = 1;
 UPDATE current_prices SET source_updated_at = '2026-12-10T12:00:00Z' WHERE market_id = 2;
+
+INSERT INTO listing_snapshots (
+  market_id, observed_at, captured_at, provider_sku, guide_snapshot_id, key_price_ref,
+  guide_keys, buy_count, sell_count, best_bid_keys, best_ask_keys
+) VALUES
+  (1, '2026-12-11T19:00:00Z', '2026-12-11T19:00:04Z', 'Blizzardy Storm Team Captain',
+   5, 65, 166, 2, 3, 150, 160),
+  (1, '2026-12-10T19:00:00Z', '2026-12-10T19:00:04Z', 'Blizzardy Storm Team Captain',
+   5, 65, 166, 1, 1, 140, 180),
+  (2, '2026-12-11T19:00:00Z', '2026-12-11T19:00:04Z', 'Tour of Duty Ticket',
+   10, 65, 0.47, 2, 1, 0.42, 0.48);

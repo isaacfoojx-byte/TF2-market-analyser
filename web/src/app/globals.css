@@ -103,6 +103,8 @@ input::placeholder { color: #6b6152; }
 .guide-analysis { margin-top: 36px; }
 .guide-analysis .guide-metrics { grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr)); margin-top: 14px; }
 .guide-metrics article > span + span { margin-top: 6px; }
+.listing-analysis { margin-top: 36px; }
+.listing-analysis .listing-metrics { margin-top: 14px; }
 .mover-grid { display: grid; gap: 12px; grid-template-columns: repeat(3, minmax(0, 1fr)); list-style: none; margin: 0; padding: 0; }
 .mover-grid li { display: flex; }
 .mover { background: var(--crate); border-radius: 10px; display: flex; flex-direction: column; padding: 10px; width: 100%; }

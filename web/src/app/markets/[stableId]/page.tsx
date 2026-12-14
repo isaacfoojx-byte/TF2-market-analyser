@@ -6,7 +6,8 @@ import { ItemSlot } from "@/components/item-slot";
 import { PriceChart } from "@/components/price-chart";
 import { SaveMarket } from "@/components/save-market";
 import { keys, variantName } from "@/lib/format";
-import { marketDetail, marketGuideSignals } from "@/lib/market-repository";
+import { latestListingSnapshot, marketDetail, marketGuideSignals } from "@/lib/market-repository";
+import listingPilot from "@/lib/listing-pilot.json";
 import { priceSteps } from "@/lib/price-series";
 import { formatSnapshotDate } from "@/lib/snapshot-date";
 
@@ -18,13 +19,18 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 }
 
 const price = (value: number | undefined) => value == null ? "—" : keys(value);
+const listingDate = new Intl.DateTimeFormat("en-GB", { dateStyle: "medium", timeStyle: "short", timeZone: "UTC" });
 
 export default async function MarketPage({ params }: Props) {
   const market = await marketDetail(decodeURIComponent((await params).stableId));
   if (!market) notFound();
 
   const { currentPrice, history } = market;
-  const signals = await marketGuideSignals(market).catch(() => null);
+  const hasListings = listingPilot.includes(market.stableId);
+  const [signals, listing] = await Promise.all([
+    marketGuideSignals(market).catch(() => null),
+    hasListings ? latestListingSnapshot(market.stableId).catch(() => null) : null,
+  ]);
   const estimate = signals?.estimate;
   const trust = signals?.trust;
   const first = history[0];
@@ -76,6 +82,33 @@ export default async function MarketPage({ params }: Props) {
         </div>
         <p className="section-note">The estimate uses comparable guide prices. The trust score measures guide freshness at the snapshot date.</p>
       </section>
+
+      {hasListings && <section className="listing-analysis" aria-labelledby="listings-title">
+        <h2 id="listings-title">backpack.tf listings</h2>
+        {listing ? <>
+          <p className="section-note">
+            Snapshot <time dateTime={listing.observedAt}>{listingDate.format(new Date(listing.observedAt))} UTC</time>
+            {listing.stale && " · Snapshot is over 48 hours old"}
+          </p>
+          <div className="metrics listing-metrics">
+            <article aria-label="Best buy order">
+              <small>Best buy order</small>
+              <strong>{listing.bestBid === null ? "No buy orders" : keys(listing.bestBid)}</strong>
+            </article>
+            <article aria-label="Lowest asking price">
+              <small>Lowest asking price</small>
+              <strong>{listing.bestAsk === null ? "No sell listings" : keys(listing.bestAsk)}</strong>
+            </article>
+            <article aria-label="Guide-price gap">
+              <small>Guide-price gap</small>
+              <strong>{listing.guideGap === null ? "Unavailable" : Math.abs(listing.guideGap) < 0.005
+                ? "At guide price" : `${keys(Math.abs(listing.guideGap))} ${listing.guideGap > 0 ? "above" : "below"}`}</strong>
+              <span>Compared with the {keys(listing.guideKeys)} guide quote from <time dateTime={listing.guideSnapshotAt}>{formatSnapshotDate(listing.guideSnapshotAt)}</time>.</span>
+            </article>
+          </div>
+          <p className="section-note">These are advertised buy and sell prices.</p>
+        </> : <p className="section-note">No classifieds snapshot is available yet.</p>}
+      </section>}
 
       <section className="metrics">
         <article><small>Price changes</small><strong>{changes}</strong><span>since first recorded</span></article>

@@ -5,10 +5,12 @@ from decimal import Decimal, InvalidOperation
 
 import requests
 
-SNAPSHOT_URL = "https://backpack.tf/api/classifieds/listings/snapshot"
+SNAPSHOT_URL = "https://api.backpack.tf/api/classifieds/listings/snapshot"
 
 
-def listing_summary(payload: dict, sku: str, key_price_ref: float, now: datetime) -> dict:
+def listing_summary(
+    payload: dict, sku: str, key_price_ref: float, now: datetime, *, craftable: bool | None = None,
+) -> dict:
     if not isinstance(payload, dict) or str(payload.get("appid")) != "440" or payload.get("sku") != sku:
         raise ValueError("Classifieds response does not match the requested TF2 SKU")
     if not isinstance(payload.get("listings"), list):
@@ -29,6 +31,10 @@ def listing_summary(payload: dict, sku: str, key_price_ref: float, now: datetime
     for listing in payload["listings"]:
         if not isinstance(listing, dict):
             raise ValueError("Invalid classifieds listing")
+        item = listing.get("item")
+        if craftable is not None and isinstance(item, dict):
+            if (not item.get("flag_cannot_craft", False)) != craftable:
+                continue
         identity, side, currencies = listing.get("id"), listing.get("intent"), listing.get("currencies")
         if (type(identity) not in (str, int) or not identity
                 or side not in ("buy", "sell") or not isinstance(currencies, dict)):

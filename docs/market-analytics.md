@@ -40,8 +40,11 @@ python -m database.market_analytics capture-listings 'tf2:unusual:378:30:tradabl
 python -m database.market_analytics listings 'tf2:unusual:378:30:tradable:craftable'
 ```
 
-Start with one Unusual and one Unique Community item. Confirm the returned SKU
-and quote range against their classifieds pages before scheduling captures. The
+The **Capture backpack.tf classifieds** workflow collects Blizzardy Storm Team
+Captain and the craftable Tour of Duty Ticket daily at 02:29 UTC. Set
+`BACKPACK_TF_LISTINGS_TOKEN` as a GitHub Actions repository secret, then run
+the workflow manually for the first capture. Its `initialize_only` option
+creates the table without contacting backpack.tf. The
 collector makes one request per market and reports HTTP 429 without retrying.
 The listing timestamp is the provider's snapshot time. Repeated reads of the
 same provider snapshot preserve the original record. The table stores observed
