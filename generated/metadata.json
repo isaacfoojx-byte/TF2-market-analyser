@@ -1,7 +1,7 @@
 {
-    "snapshot_timestamp": "2026-12-14T13:59:35+00:00",
+    "snapshot_timestamp": "2026-12-15T19:32:01+00:00",
     "key_price": 65.38499999999999,
-    "total_listings": 42708,
-    "scrape_duration": 12.37,
+    "total_listings": 42716,
+    "scrape_duration": 10.95,
     "source": "backpack_tf_api"
 }
