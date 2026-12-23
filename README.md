@@ -9,7 +9,7 @@
 </p>
 
 <p align="center">
-  <a href="https://tf-2-market-analyser.vercel.app/"><strong>Open the live app</strong></a>
+  <a href="https://tf2-market-analyser-real.streamlit.app/"><strong>Open the live app</strong></a>
   &nbsp;|&nbsp;
   <a href="https://github.com/isaacfoojx-byte/TF2-market-analyser/actions/workflows/ci.yml">Continuous integration</a>
 </p>
@@ -18,9 +18,9 @@
 
 TFAnalytics turns daily Team Fortress 2 price-guide data into an accessible,
 historical view of the market. It combines exact Unusual item-effect markets with
-the wider backpack.tf community price guide, stores the results in PostgreSQL, and
-presents them through a Next.js web app on Vercel with search, price-history charts,
-biggest price movers, and a browser watchlist.
+the wider backpack.tf community price guide, then presents the results through
+interactive dashboards, comparisons, explainable risk indicators, and downloadable
+CSV snapshots.
 
 The project is designed to help traders, collectors, and curious players investigate
 market movement without manually comparing thousands of entries. It provides
@@ -32,70 +32,75 @@ decision support rather than guaranteed price predictions or financial advice.
   broader non-Unusual community price guide.
 - **Automated daily updates:** GitHub Actions collects, validates, archives, and
   publishes new market snapshots without requiring a personal computer to stay on.
-- **Market search:** find any Unusual or community market by name, then page,
-  sort, and filter the results.
-- **Price history:** a step-line chart of every recorded price change for an exact
-  Unusual market or community item variant.
-- **Price movers:** the biggest 30-day price rises and falls on the home page.
-- **Watchlist:** save markets and at-or-below price targets in your browser.
+- **Interactive market overview:** see price movement, market activity, leading
+  items, and leading effects through Streamlit and Plotly.
+- **Explainable insights:** guide-price direction, evidence warnings, price movers,
+  confidence labels, and the evidence behind each result.
+- **Historical exploration:** compare snapshots over custom periods and inspect the
+  price history of an exact Unusual market or community item variant.
 - **Data-quality safeguards:** reject malformed, duplicated, empty, or suspiciously
-  small snapshots before they reach the database.
+  small snapshots and warn visitors when published data may be stale.
+- **Open data access:** browse and download raw and processed CSV snapshots from the
+  website.
 
-### Planned for the web app
-
-These are not yet available in the web app:
-
-- Explainable insights: guide-price direction, evidence warnings, and confidence labels.
-- Comparisons over custom periods.
-- Raw and processed CSV downloads.
-
-## How data reaches the website
+## How it works
 
 ```mermaid
 flowchart LR
-    A[Daily GitHub Actions] -->|import_postgres| P[(PostgreSQL)]
-    P -->|pooled connection, DATABASE_URL| R[Next.js server routes on Vercel]
-    R --> W[Web pages and JSON API]
+    B[backpack.tf price API] --> A[Scheduled GitHub Actions]
+    S[Steam Web API item schema] --> A
+    A --> V[Clean and validate]
+    V --> C[Versioned CSV snapshots]
+    C --> W[Streamlit website]
+    C --> G[Google Sheets Latest and Daily History]
+    W --> P[Plotly dashboards and insights]
+    W --> D[CSV downloads]
 ```
 
-1. **Publishing to PostgreSQL.** After each daily snapshot passes validation, the
-   `Daily market update` and `Daily community price-guide update` workflows run
-   `python -m database.import_postgres` for the `unusual` and `community` datasets.
-   Each import runs in one transaction and checks its row counts before committing.
-2. **What is stored.** `current_prices` keeps one row per market with its latest
-   price. `price_observations` gets a new row only when a market's price actually
-   changes, so the history stays small but keeps every meaningful price point.
-3. **Reading from Vercel.** The Next.js app connects to PostgreSQL on the server
-   through a small connection pool, using the `DATABASE_URL` environment variable
-   set in Vercel. The variable is never exposed to the browser.
-4. **Serving pages.** Server-side code in `web/src/lib/market-repository.ts` queries
-   the database for search results, price history, price movers, and watchlist
-   prices. The same data is available as JSON:
-   - `/api/markets?dataset=unusual&q=hat` for search
-   - `/api/markets/[stableId]/history` for one market's price history
-   - `/api/watchlist` for current watchlist prices
+1. Scheduled workflows request TF2 price data from backpack.tf and item-image
+   metadata from the Steam Web API.
+2. Python processing code normalizes prices into comparable refined-metal and key
+   values.
+3. Validators check schemas, prices, duplicates, timestamp consistency, and
+   unexpected row-count drops before accepting a snapshot.
+4. Valid CSV snapshots are committed to GitHub. Google Sheets receives the latest
+   full snapshot and a compact daily market summary.
+5. The Streamlit app discovers the newest snapshots and builds current metrics,
+   historical comparisons, interactive Plotly charts, and downloadable datasets.
 
-The daily **Verify PostgreSQL snapshot publication** workflow checks that both
-datasets reached the database and marks the run as failed after three failed
-attempts.
+Cleaning now preserves raw inputs, records conversion/source provenance, and emits
+per-snapshot quality reports with a row-level audit. See
+[Snapshot cleaning](docs/snapshot-cleaning.md) for rejection rules and reprocessing.
 
-See [web/README.md](web/README.md) for setting up the database and the web app.
+Historical comparisons now separate matched price movement from coverage changes,
+with source-age and currency-attribution details where supported. See
+[Historical comparisons](docs/historical-comparisons.md) for the calculation rules.
 
-## More documentation
+Cleaned snapshots can also be imported idempotently into a normalized SQLite
+database for faster historical queries. See
+[Historical database](docs/historical-database.md) for the schema and commands,
+and [Storage decision](docs/storage-decision.md) for the SQLite-to-PostgreSQL path.
 
-- [Snapshot cleaning](docs/snapshot-cleaning.md)
-- [Historical comparisons](docs/historical-comparisons.md)
-- [Historical database](docs/historical-database.md) and [storage decision](docs/storage-decision.md)
-- [Snapshot archive setup](docs/snapshot-archive.md)
-- [Google Sheets setup and migration](docs/google-sheets-publishing.md)
+The daily **Verify PostgreSQL snapshot publication** workflow summarizes the
+latest archive and PostgreSQL timestamps, archive age, and publication result
+for both feeds. After three failed attempts it adds one error to the run
+summary page and marks the run as failed. The scheduled workflow owner can
+receive these alerts by choosing **Only notify for failed workflows** in their
+[GitHub Actions notification settings](https://docs.github.com/en/subscriptions-and-notifications/how-tos/managing-github-actions-notifications).
+
+Optional S3-compatible backups now compress snapshots and quality reports, verify
+uploaded bytes, and support checksum-verified restoration. See
+[Snapshot archive setup](docs/snapshot-archive.md) to backfill existing data and
+enable daily backups. Existing Git snapshots remain in place during migration.
 
 ## Technology stack
 
 | Area | Technology | Purpose |
 | --- | --- | --- |
-| Web app | Next.js, TypeScript, Vercel | Market search, item history, movers, watchlist |
-| Database | PostgreSQL (SQLite locally) | Current prices and price-change history |
+| Application | Python, Streamlit | Multi-page interactive website |
+| New web app | Next.js, TypeScript | Vercel-ready market search and item history |
 | Analysis | pandas, NumPy | Cleaning, comparison, aggregation, and scoring |
+| Visualisation | Plotly | Interactive charts and historical trends |
 | Data collection | Requests, backpack.tf API | Daily Unusual and community price-guide data |
 | Supporting collection | Selenium, Beautiful Soup | Browser-assisted and HTML parsing utilities |
 | Item images | Steam Web API | Official TF2 item-image catalogue |
@@ -103,34 +108,29 @@ See [web/README.md](web/README.md) for setting up the database and the web app.
 | Secondary archive | Google Sheets API | Latest snapshot and compact daily summaries |
 | Storage | Versioned CSV files, Git | Reproducible historical market data |
 
+Matplotlib and ReportLab are not part of the current application. The live charts
+are built with Plotly.
+
 ## Run the website locally
 
-The committed snapshots are enough to run the website; API credentials are not
-needed unless you want to collect new data. Build a local SQLite database from the
-snapshots, then start the Next.js app:
+The committed snapshots are sufficient to run the website; API credentials are not
+needed unless you want to collect new data.
 
 ```bash
 git clone https://github.com/isaacfoojx-byte/TF2-market-analyser.git
 cd TF2-market-analyser
 python -m venv .venv
 python -m pip install -r requirements.txt
-python -m database.import_data --processed-root data/processed
-cd web
-pnpm install
-pnpm dev
+streamlit run app.py
 ```
 
-Open `http://localhost:3000`. See [web/README.md](web/README.md) for PostgreSQL
-setup and the API routes.
+Open the local URL printed by Streamlit, normally `http://localhost:8501`.
 
 ## Run the tests
 
 ```bash
 python -m unittest discover -s tests -v
 ```
-
-The web app's browser tests (`pnpm test:smoke` in `web/`) need a PostgreSQL
-database loaded with `web/tests/markets.sql`; CI sets one up automatically.
 
 The CI workflow runs the same tests and compiles the Python sources on every push
 to `main` and on pull requests.
@@ -151,7 +151,6 @@ Repository secrets used by the workflows are:
 | `GOOGLE_SPREADSHEET_ID` | Unusual Latest and Daily History workbook |
 | `COMMUNITY_GOOGLE_SPREADSHEET_ID` | Community Latest and Daily History workbook |
 | `STEAM_WEB_API_KEY` | TF2 item-image catalogue updates |
-| `DATABASE_URL` | Publishing snapshots to PostgreSQL |
 
 Never commit secret values to the repository.
 
@@ -177,8 +176,8 @@ processing/      Data cleaning and price normalization
 scraper/         backpack.tf data collection
 scripts/         Validation and maintenance commands
 tests/           Automated unit tests
-database/        SQLite and PostgreSQL import and migration
-web/             Next.js web app and JSON API routes (deployed on Vercel)
+website/         Streamlit pages, components, and assets
+web/             Next.js application and JSON API routes
 ```
 
 ## Data limitations and disclaimer
@@ -195,4 +194,4 @@ advice.
 
 ## Team
 
-Built by Isaac Foo, Koh Min Xuan, and Low Zong Xuan for the Build Beyond Hackathon.
+Built by Isaac Foo, Koh Min Xuan, and Low Zong Xuan for the Build Beyond Hackathon. (Not submitted, as we decided to continue towards a fuller product instead of a meagre submission)
